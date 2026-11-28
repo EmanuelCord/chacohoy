@@ -724,17 +724,19 @@ export async function addLog(
 
 export async function getMetaConfig(): Promise<MetaConfig> {
   const db = readLocalDb();
-  return (
-    db.meta_config || {
-      page_id: process.env.META_PAGE_ID || "",
-      page_name: "",
-      ig_user_id: process.env.META_IG_USER_ID || "",
-      ig_username: "",
-      access_token: process.env.META_ACCESS_TOKEN || "",
-      site_url:
-        process.env.NEXT_PUBLIC_SITE_URL || "https://chacohoy.vercel.app",
-    }
-  );
+  const saved = db.meta_config;
+  return {
+    page_id: saved?.page_id || process.env.META_PAGE_ID || "",
+    page_name: saved?.page_name || process.env.META_PAGE_NAME || "",
+    ig_user_id: saved?.ig_user_id || process.env.META_IG_USER_ID || "",
+    ig_username: saved?.ig_username || process.env.META_IG_USERNAME || "",
+    access_token: saved?.access_token || process.env.META_ACCESS_TOKEN || "",
+    site_url:
+      saved?.site_url ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      "https://chacohoy.vercel.app",
+    updated_at: saved?.updated_at,
+  };
 }
 
 export async function saveMetaConfig(
