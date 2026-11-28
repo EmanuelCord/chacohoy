@@ -735,6 +735,7 @@ export async function getMetaConfig(): Promise<MetaConfig> {
       saved?.site_url ||
       process.env.NEXT_PUBLIC_SITE_URL ||
       "https://chacohoy.vercel.app",
+    webhook_url: saved?.webhook_url || process.env.SOCIAL_WEBHOOK_URL || "",
     updated_at: saved?.updated_at,
   };
 }

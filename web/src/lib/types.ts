@@ -80,6 +80,7 @@ export interface MetaConfig {
   ig_username?: string;
   access_token: string;
   site_url: string;
+  webhook_url?: string;
   updated_at?: string;
 }
 

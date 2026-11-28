@@ -7,9 +7,10 @@ import {
 } from "@/lib/db";
 
 /**
- * Endpoint para publicar en Fanpage de Facebook e Instagram Profesional
- * usando las credenciales guardadas en la pestaña "Conexión Meta FB/IG" de /admin
- * (o las variables de entorno META_*) + la placa 4:5 generada al vuelo en /api/og/instagram
+ * Publica una noticia en redes sociales mediante:
+ * 1) Webhook automático (Make.com / Zapier / n8n) -> sin tokens ni App de Meta Developers
+ * 2) Meta Graph API v21 (si tiene token con permisos de escritura)
+ * Además devuelve la URL de la placa PNG, el caption listo y link directo de Facebook Share.
  */
 export async function POST(req: NextRequest) {
   const { noticiaId, platforms = ["facebook", "instagram"] } = await req.json();
@@ -26,18 +27,69 @@ export async function POST(req: NextRequest) {
   const pageId = metaConfig.page_id || process.env.META_PAGE_ID;
   const igUserId = metaConfig.ig_user_id || process.env.META_IG_USER_ID;
   const accessToken = metaConfig.access_token || process.env.META_ACCESS_TOKEN;
+  const webhookUrl = metaConfig.webhook_url || process.env.SOCIAL_WEBHOOK_URL;
+
   const siteUrl = (
     metaConfig.site_url ||
     process.env.NEXT_PUBLIC_SITE_URL ||
     "https://chacohoy.vercel.app"
   ).replace(/\/$/, "");
 
-  const placaUrl = `${siteUrl}/api/og/instagram?id=${noticia.id}`;
-  const articleUrl = `${siteUrl}/noticia/${noticia.slug}`;
-  const caption = `${noticia.volanta ? `[${noticia.volanta}] ` : ""}${noticia.titulo}\n\n${noticia.bajada}\n\n📍 ${noticia.localidad}, Chaco\n📰 Leé el desarrollo completo en ChacoHoy.`;
+  const placaPngUrl = `${siteUrl}/api/og/instagram-png?id=${noticia.id}`;
+  const articleUrl =
+    noticia.categoria_slug === "gremial"
+      ? `${siteUrl}/gremial/${noticia.slug}`
+      : `${siteUrl}/noticia/${noticia.slug}`;
+
+  const caption = `${noticia.volanta ? `[${noticia.volanta}] ` : ""}${
+    noticia.titulo
+  }\n\n${noticia.bajada}\n\n📍 ${
+    noticia.localidad
+  }\n📰 Leé la nota completa en: ${articleUrl}\n\n#Chaco #ChacoHoy #Noticias #Resistencia`;
+
+  const fbShareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+    articleUrl
+  )}&quote=${encodeURIComponent(noticia.titulo)}`;
 
   const results: Record<string, unknown> = {};
+  let webhookSent = false;
+  let fbPublished = false;
+  let igPublished = false;
+  const errors: string[] = [];
 
+  // 1. Vía Webhook (Make.com / Zapier / n8n — Método fácil sin tokens de Meta)
+  if (webhookUrl && webhookUrl.startsWith("http")) {
+    try {
+      const whRes = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: noticia.id,
+          title: noticia.titulo,
+          volanta: noticia.volanta,
+          bajada: noticia.bajada,
+          caption,
+          article_url: articleUrl,
+          image_png_url: placaPngUrl,
+          raw_image_url: noticia.imagen_url,
+          category: noticia.categoria_slug,
+          locality: noticia.localidad,
+          platforms,
+        }),
+      });
+      if (whRes.ok) {
+        webhookSent = true;
+        fbPublished = true;
+        igPublished = true;
+      } else {
+        errors.push(`Webhook respondió HTTP ${whRes.status}`);
+      }
+    } catch (e) {
+      errors.push(`Error Webhook: ${String(e)}`);
+    }
+  }
+
+  // 2. Vía Meta Graph API (si hay token con permisos)
   if (accessToken && pageId && platforms.includes("facebook")) {
     try {
       const fbRes = await fetch(
@@ -52,9 +104,15 @@ export async function POST(req: NextRequest) {
           }),
         }
       );
-      results.facebook = await fbRes.json();
+      const fbJson = await fbRes.json();
+      results.facebook = fbJson;
+      if (fbJson.id) {
+        fbPublished = true;
+      } else if (fbJson.error?.message) {
+        errors.push(`Facebook API: ${fbJson.error.message}`);
+      }
     } catch (e) {
-      results.facebookError = String(e);
+      errors.push(`Facebook error: ${String(e)}`);
     }
   }
 
@@ -66,7 +124,7 @@ export async function POST(req: NextRequest) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            image_url: placaUrl,
+            image_url: placaPngUrl,
             caption,
             access_token: accessToken,
           }),
@@ -86,40 +144,59 @@ export async function POST(req: NextRequest) {
             }),
           }
         );
-        results.instagram = await pubRes.json();
-      } else {
-        results.instagram = mediaData;
+        const pubJson = await pubRes.json();
+        results.instagram = pubJson;
+        if (pubJson.id) {
+          igPublished = true;
+        } else if (pubJson.error?.message) {
+          errors.push(`Instagram API: ${pubJson.error.message}`);
+        }
+      } else if (mediaData.error?.message) {
+        errors.push(`Instagram API: ${mediaData.error.message}`);
       }
     } catch (e) {
-      results.instagramError = String(e);
+      errors.push(`Instagram error: ${String(e)}`);
     }
   }
 
-  await saveNoticia({
-    ...noticia,
-    publicado_fb: true,
-    publicado_ig: true,
-  });
+  if (fbPublished || igPublished) {
+    await saveNoticia({
+      ...noticia,
+      publicado_fb: fbPublished || noticia.publicado_fb,
+      publicado_ig: igPublished || noticia.publicado_ig,
+    });
+  }
 
-  const modoSimulado = !accessToken;
-  const msg = modoSimulado
-    ? `Placa 4:5 lista (${placaUrl}). Conecta tu Token en la pestaña "Conexión Meta FB/IG" para envío directo.`
-    : `Noticia enviada a Meta Graph API v21 (${metaConfig.page_name || pageId}${
-        metaConfig.ig_username ? ` + @${metaConfig.ig_username}` : ""
-      }).`;
+  let message = "";
+  if (webhookSent) {
+    message = "¡Enviado automáticamente a tu Webhook (Make / Zapier / n8n)!";
+  } else if (fbPublished || igPublished) {
+    message = `Publicado correctamente en ${
+      [fbPublished ? "Facebook" : "", igPublished ? "Instagram" : ""]
+        .filter(Boolean)
+        .join(" e ")
+    }.`;
+  } else if (errors.length > 0) {
+    message = `No se pudo publicar por API (${errors[0]}). Usa el botón de Descargar Placa PNG + Copiar Texto o conecta un Webhook sin tokens.`;
+  } else {
+    message =
+      "Placa PNG y texto listos. Descarga la placa o conecta Make.com / Metricool sin tokens.";
+  }
 
   await addLog({
     tipo: "social_ig",
-    estado: "exito",
-    mensaje: msg,
+    estado: errors.length > 0 && !webhookSent ? "advertencia" : "exito",
+    mensaje: message,
   });
 
   return NextResponse.json({
-    ok: true,
-    placaUrl,
+    ok: webhookSent || fbPublished || igPublished,
+    placaUrl: placaPngUrl,
     articleUrl,
+    fbShareUrl,
     caption,
+    errors,
     results,
-    message: msg,
+    message,
   });
 }

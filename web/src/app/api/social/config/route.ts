@@ -107,14 +107,15 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Acción 2: Guardar configuración manualmente
+  // Acción 2: Guardar configuración manualmente (incluye Webhook sin tokens)
   const saved = await saveMetaConfig({
-    page_id: body.page_id,
-    page_name: body.page_name,
-    ig_user_id: body.ig_user_id,
-    ig_username: body.ig_username,
-    access_token: body.access_token,
-    site_url: body.site_url,
+    page_id: body.page_id ?? "",
+    page_name: body.page_name ?? "",
+    ig_user_id: body.ig_user_id ?? "",
+    ig_username: body.ig_username ?? "",
+    access_token: body.access_token ?? "",
+    site_url: body.site_url || "https://chacohoy.vercel.app",
+    webhook_url: body.webhook_url ?? "",
   });
 
   await addLog({

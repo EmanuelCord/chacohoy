@@ -15,6 +15,8 @@ import {
 import RichTextEditor from "@/components/RichTextEditor";
 import {
   CheckCircle2,
+  Copy,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
@@ -33,10 +35,12 @@ import {
   RefreshCw,
   Rss,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
   UserCheck,
+  X,
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
@@ -67,14 +71,24 @@ function AdminDashboardContent() {
     "noticias" | "redactar" | "fuentes" | "ia" | "meta" | "logs"
   >("noticias");
 
-  // Estado de Conexión Meta Business (Facebook + Instagram)
+  // Estado de Conexión Meta Business / Redes (Sin Tokens + API)
   const [metaToken, setMetaToken] = useState("");
   const [metaPageId, setMetaPageId] = useState("");
   const [metaPageName, setMetaPageName] = useState("");
   const [metaIgId, setMetaIgId] = useState("");
   const [metaIgUsername, setMetaIgUsername] = useState("");
   const [metaSiteUrl, setMetaSiteUrl] = useState("https://chacohoy.vercel.app");
+  const [metaWebhookUrl, setMetaWebhookUrl] = useState("");
   const [detectingMeta, setDetectingMeta] = useState(false);
+
+  // Modal "Publicar Fácil en IG/FB"
+  const [socialModalNoticia, setSocialModalNoticia] = useState<Noticia | null>(
+    null
+  );
+  const [socialModalCaption, setSocialModalCaption] = useState("");
+  const [copiedCaption, setCopiedCaption] = useState(false);
+  const [copiedRss, setCopiedRss] = useState(false);
+  const [sendingSocial, setSendingSocial] = useState(false);
 
   const [noticias, setNoticias] = useState<Noticia[]>([]);
   const [fuentes, setFuentes] = useState<FuenteScraping[]>([]);
@@ -150,6 +164,7 @@ function AdminDashboardContent() {
         setMetaSiteUrl(
           dataMeta.config.site_url || "https://chacohoy.vercel.app"
         );
+        setMetaWebhookUrl(dataMeta.config.webhook_url || "");
       }
     } catch (e) {
       console.error(e);
@@ -413,19 +428,37 @@ function AdminDashboardContent() {
     }
   };
 
+  const openSocialModal = (n: Noticia) => {
+    const base = (metaSiteUrl || "https://chacohoy.vercel.app").replace(/\/$/, "");
+    const articleUrl =
+      n.categoria_slug === "gremial"
+        ? `${base}/gremial/${n.slug}`
+        : `${base}/noticia/${n.slug}`;
+    const caption = `${n.volanta ? `[${n.volanta}] ` : ""}${n.titulo}\n\n${
+      n.bajada
+    }\n\n📍 ${n.localidad}\n📰 Leé la nota completa en: ${articleUrl}\n\n#Chaco #ChacoHoy #Noticias #Resistencia`;
+    setSocialModalNoticia(n);
+    setSocialModalCaption(caption);
+    setCopiedCaption(false);
+  };
+
   const handleSocialShare = async (n: Noticia) => {
-    notify(`Generando placa 4:5 y enviando "${n.titulo.slice(0, 35)}..." a Meta Graph API...`);
-    const res = await fetch("/api/social/publish", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        noticiaId: n.id,
-        platforms: ["facebook", "instagram"],
-      }),
-    });
-    const data = await res.json();
-    notify(data.message || "Publicación en redes procesada.");
-    loadAll();
+    setSendingSocial(true);
+    try {
+      const res = await fetch("/api/social/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          noticiaId: n.id,
+          platforms: ["facebook", "instagram"],
+        }),
+      });
+      const data = await res.json();
+      notify(data.message || "Publicación en redes procesada.");
+      loadAll();
+    } finally {
+      setSendingSocial(false);
+    }
   };
 
   const handleAddFuente = async (e: React.FormEvent) => {
@@ -866,11 +899,11 @@ function AdminDashboardContent() {
               }`}
             >
               <span className="inline-flex items-center gap-2.5">
-                <Instagram className="w-4 h-4 text-pink-600" /> Conexión Meta FB/IG
+                <Instagram className="w-4 h-4 text-pink-600" /> Publicar en Redes (IG/FB)
               </span>
               <span
                 className={`w-2 h-2 rounded-full ${
-                  metaToken ? "bg-emerald-500" : "bg-amber-400"
+                  metaWebhookUrl || metaToken ? "bg-emerald-500" : "bg-amber-400"
                 }`}
               />
             </button>
@@ -1015,21 +1048,22 @@ function AdminDashboardContent() {
                         </button>
 
                         <a
-                          href={`/api/og/instagram?id=${n.id}`}
+                          href={`/api/og/instagram-png?id=${n.id}`}
                           target="_blank"
                           rel="noreferrer"
                           className="p-2 rounded-lg border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100"
-                          title="Ver Placa Instagram 4:5 generada al vuelo"
+                          title="Ver Placa Instagram 4:5 (PNG 1080x1350)"
                         >
                           <Instagram className="w-4 h-4" />
                         </a>
 
                         <button
-                          onClick={() => handleSocialShare(n)}
-                          className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                          title="Enviar a Facebook e Instagram (Meta Graph API)"
+                          onClick={() => openSocialModal(n)}
+                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold"
+                          title="Publicar Fácil en Facebook e Instagram"
                         >
-                          <Send className="w-4 h-4" />
+                          <Send className="w-3.5 h-3.5" />
+                          <span className="hidden md:inline">IG/FB</span>
                         </button>
 
                         <Link
@@ -1634,21 +1668,151 @@ function AdminDashboardContent() {
             </div>
           )}
 
-          {/* PESTAÑA 5: CONEXIÓN META BUSINESS (FACEBOOK + INSTAGRAM) */}
+          {/* PESTAÑA 5: PUBLICAR EN REDES (MODO FÁCIL SIN TOKENS + META API) */}
           {activeTab === "meta" && (
             <div className="space-y-6">
+              {/* BLOQUE 1: MODO FÁCIL SIN TOKENS (FEED RSS + WEBHOOK MAKE/METRICOOL/BUFFER) */}
+              <div className="bg-white rounded-xl border-2 border-emerald-500/40 p-6 shadow-xs space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <span className="bg-emerald-100 text-emerald-800 text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full">
+                      Recomendado • Sin Tokens ni Permisos de Meta Developers
+                    </span>
+                    <h2 className="text-xl font-bold text-slate-900 mt-2">
+                      Autopublicación Fácil en Instagram y Facebook (\$0/mes)
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Conecta tu Instagram y Facebook iniciando sesión normalmente (sin tokens que vencen) usando <strong>Metricool Free</strong>, <strong>Buffer Free</strong> o <strong>Make.com</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Opción A: Feed RSS Oficial con Placa PNG */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase text-brand-900">
+                      Opción 1: Feed RSS Oficial (Incluye Placa PNG 1080×1350 + Texto)
+                    </span>
+                    <a
+                      href="/api/rss"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-bold text-brand-700 hover:underline"
+                    >
+                      Probar Feed RSS ↗
+                    </a>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${(
+                        metaSiteUrl || "https://chacohoy.vercel.app"
+                      ).replace(/\/$/, "")}/api/rss`}
+                      className="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-800"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rssUrl = `${(
+                          metaSiteUrl || "https://chacohoy.vercel.app"
+                        ).replace(/\/$/, "")}/api/rss`;
+                        navigator.clipboard.writeText(rssUrl);
+                        setCopiedRss(true);
+                        notify("¡URL del Feed RSS copiada! Pégala en Metricool, Buffer o Make.com.");
+                        setTimeout(() => setCopiedRss(false), 3000);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 bg-brand-800 hover:bg-brand-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedRss ? "¡Copiado!" : "Copiar Feed RSS"}</span>
+                    </button>
+                  </div>
+                  <ol className="list-decimal pl-5 text-xs text-slate-600 space-y-1">
+                    <li>
+                      Crea una cuenta gratis en{" "}
+                      <a
+                        href="https://metricool.com/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-brand-800 font-bold underline"
+                      >
+                        Metricool Free
+                      </a>{" "}
+                      o{" "}
+                      <a
+                        href="https://www.make.com/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-brand-800 font-bold underline"
+                      >
+                        Make.com Free
+                      </a>{" "}
+                      y conecta tu Facebook e Instagram tocando el botón normal <strong>&ldquo;Continuar con Facebook&rdquo;</strong>.
+                    </li>
+                    <li>
+                      Elige <strong>Autolista / RSS Feed</strong> y pega la URL de arriba. Cada noticia que publiques en Chaco Hoy saldrá sola con su placa 4:5 en PNG.
+                    </li>
+                  </ol>
+                </div>
+
+                {/* Opción B: Webhook Directo (Instantáneo) */}
+                <div className="bg-brand-50/60 border border-brand-200 rounded-xl p-4 space-y-3">
+                  <label className="block text-xs font-bold uppercase text-brand-900">
+                    Opción 2: URL de Webhook Instantáneo (Make.com / Zapier / n8n)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="url"
+                      value={metaWebhookUrl}
+                      onChange={(e) => setMetaWebhookUrl(e.target.value)}
+                      placeholder="https://hook.us1.make.com/..."
+                      className="flex-1 bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-sm font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch("/api/social/config", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            page_id: metaPageId,
+                            page_name: metaPageName,
+                            ig_user_id: metaIgId,
+                            ig_username: metaIgUsername,
+                            access_token: metaToken,
+                            site_url: metaSiteUrl,
+                            webhook_url: metaWebhookUrl,
+                          }),
+                        });
+                        const data = await res.json();
+                        notify(data.message || "Webhook guardado.");
+                        loadAll();
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-5 py-2.5 rounded-lg transition shrink-0"
+                    >
+                      Guardar Webhook
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Si pegas aquí la URL de un Webhook de Make.com, al pulsar el botón <strong>IG/FB</strong> de cualquier noticia se enviará al instante la placa PNG + texto + link para publicarse automáticamente.
+                  </p>
+                </div>
+              </div>
+
+              {/* BLOQUE 2: META GRAPH API AVANZADO */}
               <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                   <div>
                     <div className="flex items-center gap-2">
                       <Facebook className="w-5 h-5 text-blue-600" />
                       <Instagram className="w-5 h-5 text-pink-600" />
-                      <h2 className="text-xl font-bold text-slate-900">
-                        Conexión Meta Business (Facebook + Instagram)
+                      <h2 className="text-lg font-bold text-slate-900">
+                        Conexión Directa Meta Graph API (Opcional / Avanzado)
                       </h2>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Se conectan los dos juntos con un único Token de Meta Graph API v21.
+                      Requiere los permisos <code>pages_manage_posts</code>, <code>instagram_basic</code> e <code>instagram_content_publish</code>.
                     </p>
                   </div>
 
@@ -1790,6 +1954,7 @@ function AdminDashboardContent() {
                           ig_username: metaIgUsername,
                           access_token: metaToken,
                           site_url: metaSiteUrl,
+                          webhook_url: metaWebhookUrl,
                         }),
                       });
                       const data = await res.json();
@@ -1890,6 +2055,132 @@ function AdminDashboardContent() {
           )}
         </section>
       </div>
+
+      {/* MODAL "PUBLICAR FÁCIL EN INSTAGRAM Y FACEBOOK" EN 1 CLIC */}
+      {socialModalNoticia && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="bg-brand-950 text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Instagram className="w-5 h-5 text-pink-400" />
+                <Facebook className="w-5 h-5 text-sky-400" />
+                <h3 className="font-bold text-base">
+                  Publicar Fácil en Instagram y Facebook
+                </h3>
+              </div>
+              <button
+                onClick={() => setSocialModalNoticia(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-6">
+              {/* Columna Izquierda: Placa PNG 1080x1350 */}
+              <div className="md:col-span-5 space-y-3">
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-brand-950 aspect-[4/5]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/og/instagram-png?id=${socialModalNoticia.id}`}
+                    alt="Placa PNG Chaco Hoy"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <a
+                  href={`/api/og/instagram-png?id=${socialModalNoticia.id}&download=1`}
+                  download={`chacohoy-${socialModalNoticia.id}.png`}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>1. Descargar Placa PNG (1080×1350)</span>
+                </a>
+              </div>
+
+              {/* Columna Derecha: Texto listo + Botones 1 Clic */}
+              <div className="md:col-span-7 flex flex-col justify-between space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold uppercase text-slate-500">
+                      2. Texto listo (Titular + Bajada + Link + Hashtags)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(socialModalCaption);
+                        setCopiedCaption(true);
+                        setTimeout(() => setCopiedCaption(false), 2500);
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-brand-700 hover:underline"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedCaption ? "¡Copiado!" : "Copiar Texto"}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={7}
+                    value={socialModalCaption}
+                    onChange={(e) => setSocialModalCaption(e.target.value)}
+                    className="w-full border border-slate-300 rounded-xl p-3 text-xs text-slate-800 leading-relaxed"
+                  />
+                </div>
+
+                <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                  <span className="block text-[11px] font-bold uppercase text-slate-400">
+                    3. Elige cómo publicarlo ahora mismo:
+                  </span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <a
+                      href="https://business.facebook.com/latest/composer"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-2 bg-brand-800 hover:bg-brand-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition"
+                    >
+                      <Instagram className="w-4 h-4" />
+                      <span>Abrir Meta Business Suite</span>
+                    </a>
+
+                    <a
+                      href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                        `${(
+                          metaSiteUrl || "https://chacohoy.vercel.app"
+                        ).replace(/\/$/, "")}/${
+                          socialModalNoticia.categoria_slug === "gremial"
+                            ? "gremial"
+                            : "noticia"
+                        }/${socialModalNoticia.slug}`
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span>Compartir en Facebook</span>
+                    </a>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={sendingSocial}
+                    onClick={() => handleSocialShare(socialModalNoticia)}
+                    className="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition"
+                  >
+                    {sendingSocial ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                    <span>
+                      Enviar Automático (Webhook Make / Meta API)
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
