@@ -23,6 +23,10 @@ interface LocalDatabaseSchema {
 const DATA_DIR = path.join(process.cwd(), "data");
 const BUNDLED_DB_FILE = path.join(DATA_DIR, "local-db.json");
 const TMP_DB_FILE = path.join("/tmp", "chacohoy-local-db.json");
+const LOCAL_META_CONFIG_FILE = path.join(DATA_DIR, "meta-config.local.json");
+const TMP_META_CONFIG_FILE = path.join("/tmp", "chacohoy-meta-config.json");
+const META_CONFIG_LOG_ID = "00000000-0000-4000-8000-000000000001";
+const META_CONFIG_LOG_MSG = "__CHACOHOY_META_CONFIG__";
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 const INITIAL_NOTICIAS: Noticia[] = [
@@ -691,17 +695,52 @@ export async function deleteFuente(id: string): Promise<boolean> {
   return true;
 }
 
+function readLocalMetaConfig(): Partial<MetaConfig> | null {
+  try {
+    const filePath = IS_SERVERLESS ? TMP_META_CONFIG_FILE : LOCAL_META_CONFIG_FILE;
+    if (fs.existsSync(filePath)) {
+      return JSON.parse(fs.readFileSync(filePath, "utf-8")) as Partial<MetaConfig>;
+    }
+  } catch {}
+  return readLocalDb().meta_config || null;
+}
+
+function writeLocalMetaConfig(config: MetaConfig): void {
+  const serialized = JSON.stringify(config, null, 2);
+  try {
+    if (IS_SERVERLESS) {
+      fs.writeFileSync(TMP_META_CONFIG_FILE, serialized, "utf-8");
+      return;
+    }
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(LOCAL_META_CONFIG_FILE, serialized, "utf-8");
+  } catch {
+    try {
+      fs.writeFileSync(TMP_META_CONFIG_FILE, serialized, "utf-8");
+    } catch (e) {
+      console.error("Error guardando meta_config local:", e);
+    }
+  }
+}
+
 export async function getLogs(): Promise<LogActividad[]> {
+  const isConfigRow = (l: LogActividad) =>
+    l.id === META_CONFIG_LOG_ID || l.mensaje === META_CONFIG_LOG_MSG;
   const supabase = getSupabaseClient();
   if (supabase) {
     const { data } = await supabase
       .from("logs_actividad")
       .select("*")
+      .neq("id", META_CONFIG_LOG_ID)
       .order("created_at", { ascending: false })
       .limit(30);
-    if (data && data.length > 0) return data as LogActividad[];
+    if (data && data.length > 0) {
+      return (data as LogActividad[]).filter((l) => !isConfigRow(l));
+    }
   }
-  return readLocalDb().logs.slice(0, 30);
+  return readLocalDb().logs.filter((l) => !isConfigRow(l)).slice(0, 30);
 }
 
 export async function addLog(
@@ -723,35 +762,72 @@ export async function addLog(
 }
 
 export async function getMetaConfig(): Promise<MetaConfig> {
-  const db = readLocalDb();
-  const saved = db.meta_config;
+  let remoteSaved: Partial<MetaConfig> | null = null;
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from("logs_actividad")
+        .select("detalle")
+        .eq("id", META_CONFIG_LOG_ID)
+        .maybeSingle();
+      if (data && data.detalle && typeof data.detalle === "object") {
+        remoteSaved = data.detalle as Partial<MetaConfig>;
+      }
+    } catch {}
+  }
+
+  const localSaved = readLocalMetaConfig();
+  const saved: Partial<MetaConfig> = {
+    ...(localSaved || {}),
+    ...(remoteSaved || {}),
+  };
+
   return {
-    page_id: saved?.page_id || process.env.META_PAGE_ID || "",
-    page_name: saved?.page_name || process.env.META_PAGE_NAME || "",
-    ig_user_id: saved?.ig_user_id || process.env.META_IG_USER_ID || "",
-    ig_username: saved?.ig_username || process.env.META_IG_USERNAME || "",
-    access_token: saved?.access_token || process.env.META_ACCESS_TOKEN || "",
+    page_id: saved.page_id || process.env.META_PAGE_ID || "",
+    page_name: saved.page_name || process.env.META_PAGE_NAME || "",
+    ig_user_id: saved.ig_user_id || process.env.META_IG_USER_ID || "",
+    ig_username: saved.ig_username || process.env.META_IG_USERNAME || "",
+    access_token: saved.access_token || process.env.META_ACCESS_TOKEN || "",
     site_url:
-      saved?.site_url ||
+      saved.site_url ||
       process.env.NEXT_PUBLIC_SITE_URL ||
       "https://chacohoy.vercel.app",
-    webhook_url: saved?.webhook_url || process.env.SOCIAL_WEBHOOK_URL || "",
-    updated_at: saved?.updated_at,
+    webhook_url:
+      (saved.webhook_url !== undefined ? saved.webhook_url : "") ||
+      process.env.SOCIAL_WEBHOOK_URL ||
+      "",
+    updated_at: saved.updated_at,
   };
 }
 
 export async function saveMetaConfig(
   input: Partial<MetaConfig>
 ): Promise<MetaConfig> {
-  const db = readLocalDb();
   const current = await getMetaConfig();
   const updated: MetaConfig = {
     ...current,
     ...input,
     updated_at: new Date().toISOString(),
   };
-  db.meta_config = updated;
-  writeLocalDb(db);
+
+  writeLocalMetaConfig(updated);
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { error } = await supabase.from("logs_actividad").upsert({
+      id: META_CONFIG_LOG_ID,
+      tipo: "editorial",
+      estado: "exito",
+      mensaje: META_CONFIG_LOG_MSG,
+      detalle: updated,
+      created_at: updated.updated_at,
+    });
+    if (error) {
+      console.error("Error guardando meta_config en Supabase:", error);
+    }
+  }
+
   return updated;
 }
 

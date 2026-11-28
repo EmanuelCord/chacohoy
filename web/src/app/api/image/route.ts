@@ -9,7 +9,8 @@ const BROWSER_UA =
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const url = searchParams.get("url");
+  const rawUrl = searchParams.get("url");
+  const url = rawUrl ? rawUrl.replace(/&amp;/g, "&") : null;
 
   if (!url || !url.startsWith("http")) {
     return new NextResponse("Missing url", { status: 400 });

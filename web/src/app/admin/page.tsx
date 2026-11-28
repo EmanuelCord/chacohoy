@@ -80,6 +80,8 @@ function AdminDashboardContent() {
   const [metaSiteUrl, setMetaSiteUrl] = useState("https://chacohoy.vercel.app");
   const [metaWebhookUrl, setMetaWebhookUrl] = useState("");
   const [detectingMeta, setDetectingMeta] = useState(false);
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
 
   // Modal "Publicar Fácil en IG/FB"
   const [socialModalNoticia, setSocialModalNoticia] = useState<Noticia | null>(
@@ -143,10 +145,10 @@ function AdminDashboardContent() {
     setLoading(true);
     try {
       const [resNot, resFue, resLog, resMeta] = await Promise.all([
-        fetch("/api/noticias"),
-        fetch("/api/fuentes"),
-        fetch("/api/scraper?logs=1"),
-        fetch("/api/social/config"),
+        fetch("/api/noticias", { cache: "no-store" }),
+        fetch("/api/fuentes", { cache: "no-store" }),
+        fetch("/api/scraper?logs=1", { cache: "no-store" }),
+        fetch("/api/social/config", { cache: "no-store" }),
       ]);
       const dataNot = await resNot.json();
       const dataFue = await resFue.json();
@@ -155,7 +157,7 @@ function AdminDashboardContent() {
       setNoticias(dataNot.noticias || []);
       setFuentes(dataFue.fuentes || []);
       setLogs(dataLog.logs || []);
-      if (dataMeta.config) {
+      if (resMeta.ok && dataMeta.config) {
         setMetaToken(dataMeta.config.access_token || "");
         setMetaPageId(dataMeta.config.page_id || "");
         setMetaPageName(dataMeta.config.page_name || "");
@@ -1758,9 +1760,16 @@ function AdminDashboardContent() {
 
                 {/* Opción B: Webhook Directo (Instantáneo) */}
                 <div className="bg-brand-50/60 border border-brand-200 rounded-xl p-4 space-y-3">
-                  <label className="block text-xs font-bold uppercase text-brand-900">
-                    Opción 2: URL de Webhook Instantáneo (Make.com / Zapier / n8n)
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-bold uppercase text-brand-900">
+                      Opción 2: URL de Webhook Instantáneo (Make.com / Zapier / n8n)
+                    </label>
+                    {metaWebhookUrl.startsWith("http") && (
+                      <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                        ✓ Webhook activo y guardado
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <input
                       type="url"
@@ -1771,27 +1780,88 @@ function AdminDashboardContent() {
                     />
                     <button
                       type="button"
+                      disabled={savingWebhook}
                       onClick={async () => {
-                        const res = await fetch("/api/social/config", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            page_id: metaPageId,
-                            page_name: metaPageName,
-                            ig_user_id: metaIgId,
-                            ig_username: metaIgUsername,
-                            access_token: metaToken,
-                            site_url: metaSiteUrl,
-                            webhook_url: metaWebhookUrl,
-                          }),
-                        });
-                        const data = await res.json();
-                        notify(data.message || "Webhook guardado.");
-                        loadAll();
+                        setSavingWebhook(true);
+                        try {
+                          const res = await fetch("/api/social/config", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "save_webhook",
+                              webhook_url: metaWebhookUrl.trim(),
+                              site_url: metaSiteUrl,
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || data.ok === false) {
+                            notify(
+                              data.message ||
+                                data.error ||
+                                "Error al guardar el Webhook."
+                            );
+                            return;
+                          }
+                          if (data.config) {
+                            setMetaWebhookUrl(data.config.webhook_url || "");
+                          }
+                          notify(data.message || "¡Webhook guardado!");
+                          await loadAll();
+                        } catch {
+                          notify("Error de conexión al guardar el Webhook.");
+                        } finally {
+                          setSavingWebhook(false);
+                        }
                       }}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-5 py-2.5 rounded-lg transition shrink-0"
+                      className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 rounded-lg transition shrink-0"
                     >
-                      Guardar Webhook
+                      {savingWebhook && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      )}
+                      <span>
+                        {savingWebhook ? "Guardando..." : "Guardar Webhook"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={testingWebhook || !metaWebhookUrl.trim()}
+                      onClick={async () => {
+                        setTestingWebhook(true);
+                        try {
+                          const res = await fetch("/api/social/config", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "test_webhook",
+                              webhook_url: metaWebhookUrl.trim(),
+                              site_url: metaSiteUrl,
+                            }),
+                          });
+                          const data = await res.json();
+                          if (data.config) {
+                            setMetaWebhookUrl(data.config.webhook_url || "");
+                          }
+                          notify(
+                            data.message ||
+                              data.error ||
+                              "Prueba de Webhook completada."
+                          );
+                        } catch {
+                          notify("Error al enviar la prueba al Webhook.");
+                        } finally {
+                          setTestingWebhook(false);
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 bg-brand-800 hover:bg-brand-700 disabled:opacity-50 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition shrink-0"
+                    >
+                      {testingWebhook ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {testingWebhook ? "Probando..." : "Probar Webhook"}
+                      </span>
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-600">

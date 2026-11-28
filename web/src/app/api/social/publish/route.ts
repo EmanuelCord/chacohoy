@@ -89,8 +89,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 2. Vía Meta Graph API (si hay token con permisos)
-  if (accessToken && pageId && platforms.includes("facebook")) {
+  // 2. Vía Meta Graph API (si no se publicó ya por Webhook y hay token con permisos)
+  if (!webhookSent && accessToken && pageId && platforms.includes("facebook")) {
     try {
       const fbRes = await fetch(
         `https://graph.facebook.com/v21.0/${pageId}/feed`,
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (accessToken && igUserId && platforms.includes("instagram")) {
+  if (!webhookSent && accessToken && igUserId && platforms.includes("instagram")) {
     try {
       const mediaRes = await fetch(
         `https://graph.facebook.com/v21.0/${igUserId}/media`,
