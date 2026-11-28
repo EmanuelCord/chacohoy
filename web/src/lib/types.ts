@@ -2,10 +2,14 @@ export type CategoriaSlug =
   | "locales"
   | "interior"
   | "politica"
+  | "gremial"
   | "economia"
   | "nacionales"
   | "internacionales"
   | "tecnologia";
+
+export type SubcategoriaGremial = "CHACO" | "CGT" | "CTA" | "PARITARIAS";
+export type AmbitoDestino = "auto" | "locales" | "nacionales" | "ambas";
 
 export interface Categoria {
   id: string;
@@ -33,6 +37,9 @@ export interface Noticia {
   es_ia: boolean;
   fuente_nombre?: string;
   fuente_url?: string;
+  subcategoria_gremial?: SubcategoriaGremial;
+  tags?: string[];
+  categorias_extra?: CategoriaSlug[];
   publicado_fb: boolean;
   publicado_ig: boolean;
   fb_post_id?: string;
@@ -46,8 +53,10 @@ export interface FuenteScraping {
   id: string;
   nombre: string;
   url: string;
+  urls?: string[];
   tipo: "web_chaco" | "rss" | "google_news";
   categoria_defecto: CategoriaSlug;
+  ambito_destino?: AmbitoDestino;
   activa: boolean;
   autopublicar_web: boolean;
   autopublicar_redes: boolean;
@@ -80,7 +89,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Locales",
     slug: "locales",
     descripcion: "Gran Resistencia: Resistencia, Barranqueras, Fontana y Puerto Vilelas",
-    color: "#003366",
+    color: "#1638b5",
     orden: 1,
   },
   {
@@ -95,9 +104,17 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     id: "cat-3",
     nombre: "Política",
     slug: "politica",
-    descripcion: "Poder Ejecutivo, Legislatura, municipios y análisis político",
+    descripcion: "Axel Kicillof, Peronismo, Socialismo, Patria Soberana y agenda política",
     color: "#1e3a8a",
     orden: 3,
+  },
+  {
+    id: "cat-8",
+    nombre: "Gremial",
+    slug: "gremial",
+    descripcion: "Sindicatos, CGT, CTA, UPCP, ATE, ATECH, UTRE y paritarias en Chaco y el país",
+    color: "#1638b5",
+    orden: 4,
   },
   {
     id: "cat-4",
@@ -105,7 +122,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     slug: "economia",
     descripcion: "Comercio, agro, industria, mercados y finanzas",
     color: "#0369a1",
-    orden: 4,
+    orden: 5,
   },
   {
     id: "cat-5",
@@ -113,7 +130,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     slug: "nacionales",
     descripcion: "Actualidad de la República Argentina con impacto federal",
     color: "#1d4ed8",
-    orden: 5,
+    orden: 6,
   },
   {
     id: "cat-6",
@@ -121,7 +138,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     slug: "internacionales",
     descripcion: "El mundo, Mercosur y agenda global",
     color: "#334155",
-    orden: 6,
+    orden: 7,
   },
   {
     id: "cat-7",
@@ -129,7 +146,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     slug: "tecnologia",
     descripcion: "Inteligencia Artificial, innovación, conectividad y ciencia",
     color: "#0f766e",
-    orden: 7,
+    orden: 8,
   },
 ];
 

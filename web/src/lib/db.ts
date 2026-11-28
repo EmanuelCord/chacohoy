@@ -9,6 +9,8 @@ import {
   MetaConfig,
   Noticia,
 } from "./types";
+import { GREMIAL_SOURCES } from "@/config/gremial-sources";
+import { shouldExcludeArticle } from "./editorial-filters";
 
 interface LocalDatabaseSchema {
   categorias: Categoria[];
@@ -202,76 +204,124 @@ const INITIAL_NOTICIAS: Noticia[] = [
 
 const INITIAL_FUENTES: FuenteScraping[] = [
   {
-    id: "f-chaco-gob",
-    nombre: "Gobierno del Chaco - Noticias (Locales e Interior)",
-    url: "https://chaco.gob.ar/noticias",
-    tipo: "web_chaco",
+    id: "f-chaco-locales-1",
+    nombre: "Chaco Día por Día - Actualidad Chaco",
+    url: "https://chacodiapordia.com/feed/",
+    tipo: "rss",
     categoria_defecto: "locales",
+    ambito_destino: "locales",
     activa: true,
     autopublicar_web: false,
     autopublicar_redes: false,
-    ultima_ejecucion: new Date().toISOString(),
-    noticias_extraidas: 9,
+    noticias_extraidas: 0,
+  },
+  {
+    id: "f-pol-kicillof",
+    nombre: "Política - Axel Kicillof y Peronismo",
+    url: "https://www.bing.com/news/search?q=Axel+Kicillof+Peronismo&format=rss&setlang=es-AR",
+    tipo: "rss",
+    categoria_defecto: "politica",
+    ambito_destino: "nacionales",
+    activa: true,
+    autopublicar_web: false,
+    autopublicar_redes: false,
+    noticias_extraidas: 0,
+  },
+  {
+    id: "f-pol-patria-soberana",
+    nombre: "Política - Peronismo, Socialismo y Patria Soberana",
+    url: "https://www.bing.com/news/search?q=Peronismo+Socialismo+Patria+Soberana+Argentina&format=rss&setlang=es-AR",
+    tipo: "rss",
+    categoria_defecto: "politica",
+    ambito_destino: "nacionales",
+    activa: true,
+    autopublicar_web: false,
+    autopublicar_redes: false,
+    noticias_extraidas: 0,
+  },
+  {
+    id: "f-pol-chaco-peronismo",
+    nombre: "Chaco Día por Día - Peronismo y Kicillof",
+    url: "https://chacodiapordia.com/?s=peronismo&feed=rss2",
+    tipo: "rss",
+    categoria_defecto: "politica",
+    ambito_destino: "locales",
+    activa: true,
+    autopublicar_web: false,
+    autopublicar_redes: false,
+    noticias_extraidas: 0,
   },
   {
     id: "f-letrap",
-    nombre: "Letra P - Nacionales y Política (letrap.com.ar)",
+    nombre: "Política Nacional y Congreso",
     url: "https://www.letrap.com.ar/",
     tipo: "web_chaco",
     categoria_defecto: "politica",
+    ambito_destino: "nacionales",
     activa: true,
     autopublicar_web: false,
     autopublicar_redes: false,
-    ultima_ejecucion: new Date().toISOString(),
-    noticias_extraidas: 3,
+    noticias_extraidas: 0,
   },
+  ...GREMIAL_SOURCES.map((g) => ({
+    id: g.id,
+    nombre: g.nombre,
+    url: g.url,
+    tipo: "rss" as const,
+    categoria_defecto: "gremial" as const,
+    ambito_destino: g.ambito,
+    activa: true,
+    autopublicar_web: false,
+    autopublicar_redes: false,
+    noticias_extraidas: 0,
+  })),
   {
     id: "f-gn-nacionales",
-    nombre: "Google News - Nacionales Argentina",
+    nombre: "Nacionales Argentina",
     url: "https://news.google.com/topics/CAAqJQgKIh9DQkFTRVFvSEwyMHZNR3BuWkJJR1pYTXROREU1S0FBUAE?hl=es-419&gl=AR&ceid=AR%3Aes-419",
     tipo: "google_news",
     categoria_defecto: "nacionales",
+    ambito_destino: "nacionales",
     activa: true,
     autopublicar_web: false,
     autopublicar_redes: false,
-    ultima_ejecucion: new Date().toISOString(),
-    noticias_extraidas: 3,
+    noticias_extraidas: 0,
   },
   {
     id: "f-gn-internacionales",
-    nombre: "Google News - Internacionales",
+    nombre: "Internacionales",
     url: "https://news.google.com/topics/CAAqLAgKIiZDQkFTRmdvSUwyMHZNRGx1YlY4U0JtVnpMVFF4T1JvQ1FWSW9BQVAB?hl=es-419&gl=AR&ceid=AR%3Aes-419",
     tipo: "google_news",
     categoria_defecto: "internacionales",
+    ambito_destino: "auto",
     activa: true,
     autopublicar_web: false,
     autopublicar_redes: false,
-    ultima_ejecucion: new Date().toISOString(),
-    noticias_extraidas: 3,
+    noticias_extraidas: 0,
   },
   {
     id: "f-gn-tecnologia",
-    nombre: "Google News - Ciencia y Tecnología",
+    nombre: "Ciencia y Tecnología",
     url: "https://news.google.com/topics/CAAqLQgKIidDQkFTRndvSkwyMHZNR1ptZHpWbUVnWmxjeTAwTVRrYUFrRlNLQUFQAQ?hl=es-419&gl=AR&ceid=AR%3Aes-419",
     tipo: "google_news",
     categoria_defecto: "tecnologia",
+    ambito_destino: "auto",
     activa: true,
     autopublicar_web: false,
     autopublicar_redes: false,
-    ultima_ejecucion: new Date().toISOString(),
-    noticias_extraidas: 3,
+    noticias_extraidas: 0,
   },
   {
     id: "f-gn-economia",
-    nombre: "Google News - Economía",
+    nombre: "Economía y Mercados",
     url: "https://news.google.com/topics/CAAqLAgKIiZDQkFTRmdvSUwyMHZNRGx6TVdZU0JtVnpMVFF4T1JvQ1FWSW9BQVAB?hl=es-419&gl=AR&ceid=AR%3Aes-419",
     tipo: "google_news",
     categoria_defecto: "economia",
+    ambito_destino: "nacionales",
     activa: true,
     autopublicar_web: false,
     autopublicar_redes: false,
-    ultima_ejecucion: new Date().toISOString(),
-    noticias_extraidas: 3,
+    noticias_extraidas: 0,
   },
 ];
 
@@ -388,6 +438,23 @@ export function slugify(text: string): string {
     .slice(0, 95);
 }
 
+function stripExtendedNoticiaFields(n: Noticia): Record<string, unknown> {
+  const { subcategoria_gremial, tags, categorias_extra, ...rest } = n;
+  void subcategoria_gremial;
+  void tags;
+  void categorias_extra;
+  return rest;
+}
+
+function matchesCategoria(n: Noticia, cat?: string): boolean {
+  if (!cat) return true;
+  if (n.categoria_slug === cat) return true;
+  if (Array.isArray(n.categorias_extra) && n.categorias_extra.includes(cat as Noticia["categoria_slug"])) {
+    return true;
+  }
+  return false;
+}
+
 export async function getNoticias(options?: {
   soloPublicadas?: boolean;
   categoria?: string;
@@ -402,18 +469,35 @@ export async function getNoticias(options?: {
     if (options?.soloPublicadas) {
       query = query.eq("estado", "publicado");
     }
-    if (options?.categoria) {
-      query = query.eq("categoria_slug", options.categoria);
-    }
     const { data, error } = await query;
     if (!error && data && data.length > 0) {
-      return data as Noticia[];
+      let rows = (data as Noticia[]).filter(
+        (n) => !shouldExcludeArticle(`${n.titulo} ${n.bajada}`)
+      );
+      if (options?.categoria) {
+        rows = rows.filter((n) => matchesCategoria(n, options.categoria));
+      }
+      if (options?.busqueda) {
+        const q = options.busqueda.toLowerCase();
+        rows = rows.filter(
+          (n) =>
+            n.titulo.toLowerCase().includes(q) ||
+            n.bajada.toLowerCase().includes(q) ||
+            n.localidad.toLowerCase().includes(q)
+        );
+      }
+      return rows;
     }
     // Si la tabla de Supabase está recién creada y vacía, sembrar las noticias reales iniciales automáticamente
     if (!error && data && data.length === 0 && !options?.categoria && !options?.busqueda) {
-      const localSeed = readLocalDb().noticias;
+      const localSeed = readLocalDb().noticias.filter(
+        (n) => !shouldExcludeArticle(`${n.titulo} ${n.bajada}`)
+      );
       if (localSeed.length > 0) {
-        await supabase.from("noticias").upsert(localSeed);
+        const { error: upsertErr } = await supabase.from("noticias").upsert(localSeed);
+        if (upsertErr) {
+          await supabase.from("noticias").upsert(localSeed.map(stripExtendedNoticiaFields));
+        }
         return options?.soloPublicadas
           ? localSeed.filter((n) => n.estado === "publicado")
           : localSeed;
@@ -422,15 +506,17 @@ export async function getNoticias(options?: {
   }
 
   const db = readLocalDb();
-  let list = [...db.noticias].sort(
-    (a, b) =>
-      new Date(b.published_at).getTime() - new Date(a.published_at).getTime()
-  );
+  let list = [...db.noticias]
+    .filter((n) => !shouldExcludeArticle(`${n.titulo} ${n.bajada}`))
+    .sort(
+      (a, b) =>
+        new Date(b.published_at).getTime() - new Date(a.published_at).getTime()
+    );
   if (options?.soloPublicadas) {
     list = list.filter((n) => n.estado === "publicado");
   }
   if (options?.categoria) {
-    list = list.filter((n) => n.categoria_slug === options.categoria);
+    list = list.filter((n) => matchesCategoria(n, options.categoria));
   }
   if (options?.busqueda) {
     const q = options.busqueda.toLowerCase();
@@ -500,6 +586,9 @@ export async function saveNoticia(
           es_ia: input.es_ia ?? false,
           fuente_nombre: input.fuente_nombre,
           fuente_url: input.fuente_url,
+          subcategoria_gremial: input.subcategoria_gremial,
+          tags: input.tags,
+          categorias_extra: input.categorias_extra,
           publicado_fb: input.publicado_fb ?? false,
           publicado_ig: input.publicado_ig ?? false,
           vistas: input.vistas ?? 1,
@@ -509,7 +598,10 @@ export async function saveNoticia(
 
   const supabase = getSupabaseClient();
   if (supabase) {
-    await supabase.from("noticias").upsert(noticia);
+    const { error } = await supabase.from("noticias").upsert(noticia);
+    if (error) {
+      await supabase.from("noticias").upsert(stripExtendedNoticiaFields(noticia));
+    }
   }
 
   if (existingIndex >= 0) {
@@ -555,11 +647,13 @@ export async function saveFuente(
     idx >= 0
       ? { ...db.fuentes[idx], ...input }
       : {
-          id: input.id || `f-${Date.now()}`,
+          id: input.id || `f-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           nombre: input.nombre,
           url: input.url,
-          tipo: input.tipo || "google_news",
+          urls: input.urls,
+          tipo: input.tipo || "rss",
           categoria_defecto: input.categoria_defecto || "locales",
+          ambito_destino: input.ambito_destino || "auto",
           activa: input.activa ?? true,
           autopublicar_web: input.autopublicar_web ?? false,
           autopublicar_redes: input.autopublicar_redes ?? false,
@@ -568,7 +662,13 @@ export async function saveFuente(
 
   const supabase = getSupabaseClient();
   if (supabase) {
-    await supabase.from("fuentes").upsert(fuente);
+    const { error } = await supabase.from("fuentes").upsert(fuente);
+    if (error) {
+      const { ambito_destino, urls, ...legacyFuente } = fuente;
+      void ambito_destino;
+      void urls;
+      await supabase.from("fuentes").upsert(legacyFuente);
+    }
   }
 
   if (idx >= 0) {
@@ -651,4 +751,39 @@ export async function saveMetaConfig(
   writeLocalDb(db);
   return updated;
 }
+
+export async function saveDataDeletionRequest(params: {
+  email?: string;
+  userId?: string;
+  reason?: string;
+  source?: "web_form" | "meta_callback";
+}): Promise<{ confirmationCode: string; status: string; createdAt: string }> {
+  const confirmationCode = `CH-DEL-${Math.random()
+    .toString(36)
+    .slice(2, 8)
+    .toUpperCase()}`;
+  const createdAt = new Date().toISOString();
+
+  await addLog({
+    tipo: "editorial",
+    estado: "exito",
+    mensaje: `Solicitud de eliminación de datos (${confirmationCode}) recibida vía ${
+      params.source || "web_form"
+    }.`,
+    detalle: {
+      confirmationCode,
+      email: params.email || null,
+      userId: params.userId || null,
+      reason: params.reason || null,
+      createdAt,
+    },
+  });
+
+  return {
+    confirmationCode,
+    status: "completed",
+    createdAt,
+  };
+}
+
 

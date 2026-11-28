@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getNoticias } from "@/lib/db";
 import { CATEGORIAS_OFICIALES } from "@/lib/types";
 import NewsCard from "@/components/NewsCard";
@@ -13,6 +13,9 @@ export default async function CategoriaPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  if (slug === "gremial") {
+    redirect("/gremial");
+  }
   const categoria = CATEGORIAS_OFICIALES.find((c) => c.slug === slug);
   if (!categoria) {
     notFound();

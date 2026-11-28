@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/gremial",
+      "schedule": "0 12 * * *"
+    }
+  ]
+}

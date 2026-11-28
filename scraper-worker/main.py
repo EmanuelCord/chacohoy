@@ -2,7 +2,7 @@
 CHACOHOY - WORKER DE SCRAPING, CLASIFICACIÓN IA (GEMINI) Y META GRAPH API
 =========================================================================
 Este script corre gratis cada 30 minutos mediante GitHub Actions (.github/workflows/scraper-cron.yml).
-También tienes el mismo motor integrado en Next.js (/api/scraper) para ejecutarlo con 1 clic desde /admin.
+También tienes el mismo motor integrado en Next.js (/api/scraper y /api/cron/gremial).
 """
 
 import os
@@ -24,6 +24,8 @@ META_PAGE_ID = os.getenv("META_PAGE_ID", "")
 META_IG_USER_ID = os.getenv("META_IG_USER_ID", "")
 META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "")
 
+EXCLUDED_KEYWORDS = ["zdero", "leandro zdero"]
+
 GRAN_RESISTENCIA = ["resistencia", "barranqueras", "fontana", "puerto vilelas"]
 INTERIOR_CHACO = [
     "sáenz peña", "saenz peña", "villa ángela", "villa angela", "charata",
@@ -33,6 +35,11 @@ INTERIOR_CHACO = [
 ]
 
 
+def debe_excluir(texto: str) -> bool:
+    lower = texto.lower()
+    return any(kw in lower for kw in EXCLUDED_KEYWORDS)
+
+
 def slugify(text: str) -> str:
     text = text.lower().strip()
     text = re.sub(r"[^a-z0-9\s-]", "", text)
@@ -40,20 +47,23 @@ def slugify(text: str) -> str:
 
 
 def clasificar_Con_gemini(titulo: str, resumen: str, categoria_defecto: str = "locales") -> dict:
-    """Envía el artículo a Gemini 2.5 Flash con la regla geográfica estricta del Chaco."""
+    """Envía el artículo a Gemini 2.5 Flash con línea editorial y regla geográfica estricta del Chaco."""
     prompt = f"""
-    Analiza la siguiente noticia para el portal ChacoHoy (Provincia del Chaco, Argentina).
-    REGLA GEOGRÁFICA OBLIGATORIA:
+    Analiza la siguiente noticia para el portal Chaco Hoy (Provincia del Chaco, Argentina).
+    LÍNEA EDITORIAL:
+    - Descarta cualquier noticia cuyo protagonista sea Leandro Zdero.
+    - Prioriza noticias sobre Axel Kicillof, Peronismo, Socialismo, Patria Soberana, gremios (CGT, CTA, UPCP, ATE, ATECH, UTRE) y paritarias.
     - Si menciona Resistencia, Barranqueras, Fontana o Puerto Vilelas, asigna categoria "locales".
-    - Si menciona cualquier otra localidad de la provincia del Chaco (Sáenz Peña, Villa Ángela, Charata, Castelli, San Martín, etc.), asigna categoria "interior".
-    - Si no trata sobre Chaco, usa una de: "politica", "economia", "nacionales", "internacionales", "tecnologia".
+    - Si menciona cualquier otra localidad del Chaco (Sáenz Peña, Villa Ángela, Charata, Castelli, San Martín, etc.), asigna categoria "interior".
+    - Si es sindical o laboral, asigna "gremial".
+    - En otros casos usa: "politica", "economia", "nacionales", "internacionales", "tecnologia".
 
     Devuelve SOLO un JSON válido con:
     {{
       "titulo_reescrito": "Titular periodístico atractivo y original",
       "volanta": "ANTETÍTULO BREVE",
       "bajada": "Resumen periodístico de 2 líneas",
-      "desarrollo_html": "<p>Primer párrafo...</p><p>Segundo párrafo...</p>",
+      "desarrollo_html": "<p>Primer párrafo...</p><p>Segundo párrafo...</p><p>Tercer párrafo...</p>",
       "categoria": "{categoria_defecto}",
       "localidad": "Nombre de la ciudad"
     }}
@@ -77,7 +87,6 @@ def clasificar_Con_gemini(titulo: str, resumen: str, categoria_defecto: str = "l
             raw_json = data["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(raw_json)
 
-    # Clasificación heurística de respaldo si aún no se cargó la clave de Gemini
     texto_lower = f"{titulo} {resumen}".lower()
     categoria = categoria_defecto
     localidad = "Resistencia"
@@ -104,46 +113,14 @@ def clasificar_Con_gemini(titulo: str, resumen: str, categoria_defecto: str = "l
     }
 
 
-def publicar_en_meta(noticia_id: str, slug: str, titulo: str, bajada: str):
-    """Publica la noticia en Facebook y genera la placa 4:5 para Instagram vía Meta Graph API v21."""
-    if not META_ACCESS_TOKEN:
-        return
-
-    article_url = f"{PORTAL_BASE_URL}/noticia/{slug}"
-    placa_ig_url = f"{PORTAL_BASE_URL}/api/og/instagram?id={noticia_id}"
-    caption = f"{titulo}\n\n{bajada}\n\nLeé más en ChacoHoy."
-
-    if META_PAGE_ID:
-        requests.post(
-            f"https://graph.facebook.com/v21.0/{META_PAGE_ID}/feed",
-            data={"message": caption, "link": article_url, "access_token": META_ACCESS_TOKEN},
-            timeout=15,
-        )
-
-    if META_IG_USER_ID:
-        media_resp = requests.post(
-            f"https://graph.facebook.com/v21.0/{META_IG_USER_ID}/media",
-            data={"image_url": placa_ig_url, "caption": caption, "access_token": META_ACCESS_TOKEN},
-            timeout=15,
-        ).json()
-        if "id" in media_resp:
-            requests.post(
-                f"https://graph.facebook.com/v21.0/{META_IG_USER_ID}/media_publish",
-                data={"creation_id": media_resp["id"], "access_token": META_ACCESS_TOKEN},
-                timeout=15,
-            )
-
-
 def extraer_imagen_articulo(article_url: str, entry: dict) -> str:
     """Extrae la imagen real de la noticia desde el feed RSS o desde la etiqueta og:image del artículo original."""
-    # 1. Revisar media_content o enclosures del feed RSS
     for media in entry.get("media_content", []) + entry.get("links", []):
         href = media.get("url") or media.get("href", "")
         mtype = media.get("type", "")
         if href and ("image" in mtype or href.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))):
             return href
 
-    # 2. Raspar og:image o twitter:image de la página original
     if article_url and article_url.startswith("http"):
         try:
             resp = requests.get(
@@ -162,23 +139,32 @@ def extraer_imagen_articulo(article_url: str, entry: dict) -> str:
         except Exception:
             pass
 
-    return "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=1200&q=80"
+    return "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1200&q=80"
 
 
 def run_worker():
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Iniciando Recopilador IA ChacoHoy...")
-    feed_url = "https://news.google.com/rss/search?q=Chaco+OR+Resistencia+OR+%22Saenz+Pe%C3%B1a%22&hl=es-419&gl=AR&ceid=AR:es-419"
-    parsed = feedparser.parse(feed_url)
-    print(f"Entradas detectadas en feed RSS: {len(parsed.entries)}")
+    print(f"[{datetime.now(timezone.utc).isoformat()}] Iniciando Recopilador IA Chaco Hoy...")
+    feeds = [
+        ("https://www.bing.com/news/search?q=Axel+Kicillof+Peronismo&format=rss&setlang=es-AR", "politica"),
+        ("https://gremiar.com.ar/lugar/nea/chaco/feed/", "gremial"),
+        ("https://www.infogremiales.com.ar/feed/", "gremial"),
+        ("https://chacodiapordia.com/feed/", "locales"),
+    ]
 
-    for entry in parsed.entries[:3]:
-        clean_title = entry.title.split(" - ")[0]
-        summary = BeautifulSoup(getattr(entry, "summary", ""), "html.parser").get_text()
-        link = getattr(entry, "link", "")
-        imagen_url = extraer_imagen_articulo(link, entry)
-        resultado = clasificar_Con_gemini(clean_title, summary, "locales")
-        resultado["imagen_url"] = imagen_url
-        print(f" -> [{resultado['categoria'].upper()} | {resultado['localidad']}] {resultado['titulo_reescrito']} (Foto: {imagen_url})")
+    for feed_url, default_cat in feeds:
+        parsed = feedparser.parse(feed_url)
+        print(f"Feed {feed_url} -> {len(parsed.entries)} entradas")
+        for entry in parsed.entries[:3]:
+            clean_title = entry.title.split(" - ")[0]
+            summary = BeautifulSoup(getattr(entry, "summary", ""), "html.parser").get_text()
+            if debe_excluir(f"{clean_title} {summary}"):
+                print(f" -> [OMITIDA por filtro editorial] {clean_title}")
+                continue
+            link = getattr(entry, "link", "")
+            imagen_url = extraer_imagen_articulo(link, entry)
+            resultado = clasificar_Con_gemini(clean_title, summary, default_cat)
+            resultado["imagen_url"] = imagen_url
+            print(f" -> [{resultado['categoria'].upper()} | {resultado['localidad']}] {resultado['titulo_reescrito']} (Foto: {imagen_url})")
 
 
 if __name__ == "__main__":

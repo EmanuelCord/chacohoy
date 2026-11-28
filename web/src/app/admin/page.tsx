@@ -4,11 +4,13 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  AmbitoDestino,
   CATEGORIAS_OFICIALES,
   CategoriaSlug,
   FuenteScraping,
   LogActividad,
   Noticia,
+  SubcategoriaGremial,
 } from "@/lib/types";
 import RichTextEditor from "@/components/RichTextEditor";
 import {
@@ -89,6 +91,10 @@ function AdminDashboardContent() {
     "<p>Escribe aquí el desarrollo periodístico de la noticia...</p>"
   );
   const [categoriaSlug, setCategoriaSlug] = useState<CategoriaSlug>("locales");
+  const [subcategoriaGremial, setSubcategoriaGremial] =
+    useState<SubcategoriaGremial>("CHACO");
+  const [extraLocales, setExtraLocales] = useState(false);
+  const [extraNacionales, setExtraNacionales] = useState(false);
   const [localidad, setLocalidad] = useState("Resistencia");
   const [imagenUrl, setImagenUrl] = useState(
     "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=1200&q=80"
@@ -101,14 +107,17 @@ function AdminDashboardContent() {
     useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Estado de Nueva Fuente
+  // Estado de Nueva Fuente (soporta múltiples links por categoría y ámbito Locales/Nacionales)
   const [nuevaFuenteNombre, setNuevaFuenteNombre] = useState("");
   const [nuevaFuenteUrl, setNuevaFuenteUrl] = useState("");
   const [nuevaFuenteTipo, setNuevaFuenteTipo] = useState<
     "google_news" | "rss" | "web_chaco"
-  >("google_news");
+  >("rss");
   const [nuevaFuenteCat, setNuevaFuenteCat] =
     useState<CategoriaSlug>("locales");
+  const [nuevaFuenteAmbito, setNuevaFuenteAmbito] =
+    useState<AmbitoDestino>("auto");
+  const [runningGremial, setRunningGremial] = useState(false);
 
   // Estado del Recopilador con IA
   const [scrapingNow, setScrapingNow] = useState(false);
@@ -234,6 +243,9 @@ function AdminDashboardContent() {
     setBajada("");
     setContenidoHtml("<p>Escribe o pega aquí el desarrollo de la noticia...</p>");
     setCategoriaSlug("locales");
+    setSubcategoriaGremial("CHACO");
+    setExtraLocales(false);
+    setExtraNacionales(false);
     setLocalidad("Resistencia");
     setImagenUrl(
       "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=1200&q=80"
@@ -252,6 +264,9 @@ function AdminDashboardContent() {
     setBajada(n.bajada);
     setContenidoHtml(n.contenido_html);
     setCategoriaSlug(n.categoria_slug);
+    setSubcategoriaGremial(n.subcategoria_gremial || "CHACO");
+    setExtraLocales(Boolean(n.categorias_extra?.includes("locales")));
+    setExtraNacionales(Boolean(n.categorias_extra?.includes("nacionales")));
     setLocalidad(n.localidad || "Resistencia");
     setImagenUrl(n.imagen_url);
     setImagenCaption(n.imagen_caption || "");
@@ -310,6 +325,14 @@ function AdminDashboardContent() {
           bajada: bajada || titulo,
           contenido_html: contenidoHtml,
           categoria_slug: categoriaSlug,
+          subcategoria_gremial:
+            categoriaSlug === "gremial" ? subcategoriaGremial : undefined,
+          categorias_extra: [
+            ...(extraLocales && categoriaSlug !== "locales" ? ["locales"] : []),
+            ...(extraNacionales && categoriaSlug !== "nacionales"
+              ? ["nacionales"]
+              : []),
+          ],
           localidad,
           imagen_url: imagenUrl,
           imagen_caption: imagenCaption,
@@ -407,24 +430,81 @@ function AdminDashboardContent() {
 
   const handleAddFuente = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nuevaFuenteNombre || !nuevaFuenteUrl) return;
+    const rawLines = nuevaFuenteUrl
+      .split(/\r?\n|,/)
+      .map((u) => u.trim())
+      .filter((u) => u.startsWith("http"));
+    if (!nuevaFuenteNombre.trim() || rawLines.length === 0) {
+      notify("Ingresa un nombre y al menos una URL válida (https://...).");
+      return;
+    }
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const linkUrl = rawLines[i];
+      const detectedTipo = linkUrl.includes("news.google.com/topics")
+        ? "google_news"
+        : linkUrl.includes("letrap.com.ar")
+        ? "web_chaco"
+        : nuevaFuenteTipo;
+      await fetch("/api/fuentes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre:
+            rawLines.length > 1
+              ? `${nuevaFuenteNombre.trim()} (${i + 1})`
+              : nuevaFuenteNombre.trim(),
+          url: linkUrl,
+          tipo: detectedTipo,
+          categoria_defecto: nuevaFuenteCat,
+          ambito_destino: nuevaFuenteAmbito,
+          activa: true,
+          autopublicar_web: false,
+          autopublicar_redes: false,
+        }),
+      });
+    }
+
+    setNuevaFuenteNombre("");
+    setNuevaFuenteUrl("");
+    notify(
+      `Se agregaron ${rawLines.length} link(s) de búsqueda a la categoría "${nuevaFuenteCat.toUpperCase()}".`
+    );
+    loadAll();
+  };
+
+  const handleChangeFuenteAmbito = async (
+    f: FuenteScraping,
+    ambito: AmbitoDestino
+  ) => {
     await fetch("/api/fuentes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        nombre: nuevaFuenteNombre,
-        url: nuevaFuenteUrl,
-        tipo: nuevaFuenteTipo,
-        categoria_defecto: nuevaFuenteCat,
-        activa: true,
-        autopublicar_web: false,
-        autopublicar_redes: false,
+        ...f,
+        ambito_destino: ambito,
       }),
     });
-    setNuevaFuenteNombre("");
-    setNuevaFuenteUrl("");
-    notify("Nueva fuente agregada al recopilador.");
+    notify(`Ubicación de "${f.nombre}" actualizada a: ${ambito.toUpperCase()}.`);
     loadAll();
+  };
+
+  const handleRunGremialNow = async () => {
+    setRunningGremial(true);
+    notify("Extrayendo noticias gremiales (UPCP, ATE, ATECH, UTRE, CGT, CTA)...");
+    try {
+      const res = await fetch("/api/cron/gremial", { method: "POST" });
+      const data = await res.json();
+      notify(
+        data.message ||
+          `Ingesta gremial finalizada: ${data.processed || 0} noticias agregadas.`
+      );
+      await loadAll();
+    } catch {
+      notify("Error al ejecutar la ingesta gremial.");
+    } finally {
+      setRunningGremial(false);
+    }
   };
 
   const handleToggleFuente = async (
@@ -1085,6 +1165,52 @@ function AdminDashboardContent() {
                     </select>
                   </div>
 
+                  {categoriaSlug === "gremial" && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Subcategoría Gremial
+                      </label>
+                      <select
+                        value={subcategoriaGremial}
+                        onChange={(e) =>
+                          setSubcategoriaGremial(
+                            e.target.value as SubcategoriaGremial
+                          )
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-brand-900"
+                      >
+                        <option value="CHACO">Chaco (UPCP / ATE / ATECH / UTRE)</option>
+                        <option value="CGT">CGT</option>
+                        <option value="CTA">CTA</option>
+                        <option value="PARITARIAS">Paritarias</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+                    <span className="block text-[11px] font-bold uppercase text-slate-500">
+                      Ubicar también en:
+                    </span>
+                    <div className="flex items-center gap-4 text-xs">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={extraLocales}
+                          onChange={(e) => setExtraLocales(e.target.checked)}
+                        />
+                        <span>Locales (Chaco)</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={extraNacionales}
+                          onChange={(e) => setExtraNacionales(e.target.checked)}
+                        />
+                        <span>Nacionales</span>
+                      </label>
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Autor / Firma
@@ -1210,18 +1336,33 @@ function AdminDashboardContent() {
             </div>
           )}
 
-          {/* PESTAÑA 3: GESTOR DE FUENTES Y RSS GOOGLE NEWS */}
+          {/* PESTAÑA 3: GESTOR DE FUENTES Y RSS (MÚLTIPLES LINKS POR CATEGORÍA + ÁMBITO) */}
           {activeTab === "fuentes" && (
             <div className="space-y-6">
-              <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
-                <h2 className="text-lg font-bold text-slate-900 mb-1">
-                  Agregar Fuente de Noticias (Medios del Chaco o Google News RSS)
-                </h2>
-                <p className="text-xs text-slate-500 mb-4">
-                  Pega la URL de cualquier medio local o búsqueda RSS de Google
-                  News. El recopilador clasificará automáticamente si menciona
-                  Gran Resistencia (Locales) o localidades del Interior.
-                </p>
+              <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Agregar Uno o Varios Links de Búsqueda por Categoría
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Puedes pegar <strong>múltiples URLs de RSS o búsqueda (una por línea)</strong> para la misma categoría y definir si sus noticias se ubican en <strong>Locales</strong>, <strong>Nacionales</strong> o <strong>Ambas</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRunGremialNow}
+                    disabled={runningGremial}
+                    className="inline-flex items-center gap-1.5 bg-brand-700 hover:bg-brand-800 disabled:opacity-50 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition"
+                  >
+                    {runningGremial ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Rss className="w-3.5 h-3.5" />
+                    )}
+                    <span>Actualizar Gremial (CGT/CTA/Chaco)</span>
+                  </button>
+                </div>
 
                 <form
                   onSubmit={handleAddFuente}
@@ -1232,15 +1373,7 @@ function AdminDashboardContent() {
                     required
                     value={nuevaFuenteNombre}
                     onChange={(e) => setNuevaFuenteNombre(e.target.value)}
-                    placeholder="Nombre (Ej: Diario Norte / Google News Sáenz Peña)"
-                    className="sm:col-span-4 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="url"
-                    required
-                    value={nuevaFuenteUrl}
-                    onChange={(e) => setNuevaFuenteUrl(e.target.value)}
-                    placeholder="URL del sitio o RSS (https://...)"
+                    placeholder="Nombre de la fuente (Ej: Kicillof / Gremios Chaco)"
                     className="sm:col-span-4 border border-slate-300 rounded-lg px-3 py-2 text-sm"
                   />
                   <select
@@ -1248,100 +1381,175 @@ function AdminDashboardContent() {
                     onChange={(e) =>
                       setNuevaFuenteCat(e.target.value as CategoriaSlug)
                     }
-                    className="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-2 text-sm"
+                    className="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-semibold"
                   >
                     {CATEGORIAS_OFICIALES.map((c) => (
                       <option key={c.slug} value={c.slug}>
-                        {c.nombre}
+                        Categoría: {c.nombre}
                       </option>
                     ))}
+                  </select>
+                  <select
+                    value={nuevaFuenteAmbito}
+                    onChange={(e) =>
+                      setNuevaFuenteAmbito(e.target.value as AmbitoDestino)
+                    }
+                    className="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-semibold text-brand-900"
+                  >
+                    <option value="auto">Ubicación: Automática</option>
+                    <option value="locales">Ubicar también en Locales</option>
+                    <option value="nacionales">Ubicar también en Nacionales</option>
+                    <option value="ambas">Ubicar en Locales y Nacionales</option>
                   </select>
                   <button
                     type="submit"
                     className="sm:col-span-2 bg-brand-800 hover:bg-brand-700 text-white font-bold text-xs rounded-lg px-4 py-2 transition"
                   >
-                    + Agregar Fuente
+                    + Agregar Link(s)
                   </button>
+
+                  <textarea
+                    rows={3}
+                    required
+                    value={nuevaFuenteUrl}
+                    onChange={(e) => setNuevaFuenteUrl(e.target.value)}
+                    placeholder={"Pega una o varias URLs (una por línea):\nhttps://...\nhttps://..."}
+                    className="sm:col-span-12 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono"
+                  />
                 </form>
               </div>
 
-              <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-                <div className="p-5 border-b border-slate-200">
-                  <h3 className="font-bold text-slate-900">
-                    Fuentes Configuradas ({fuentes.length})
-                  </h3>
-                </div>
-                <div className="divide-y divide-slate-200">
-                  {fuentes.map((f) => (
+              {/* Fuentes agrupadas por categoría */}
+              <div className="space-y-4">
+                {CATEGORIAS_OFICIALES.map((cat) => {
+                  const catFuentes = fuentes.filter(
+                    (f) => f.categoria_defecto === cat.slug
+                  );
+                  return (
                     <div
-                      key={f.id}
-                      className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      key={cat.slug}
+                      className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
                     >
-                      <div className="space-y-1 max-w-xl">
+                      <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                              f.activa ? "bg-emerald-500" : "bg-slate-300"
-                            }`}
-                          />
                           <span className="font-bold text-sm text-slate-900">
-                            {f.nombre}
+                            {cat.nombre}
                           </span>
-                          <span className="bg-brand-50 text-brand-800 text-[10px] font-bold uppercase px-2 py-0.5 rounded">
-                            {f.categoria_defecto}
+                          <span className="bg-brand-100 text-brand-900 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                            {catFuentes.length} link(s)
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 truncate">
-                          {f.url}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3 text-xs">
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={f.activa}
-                            onChange={() => handleToggleFuente(f, "activa")}
-                          />
-                          <span className="font-semibold">Activa</span>
-                        </label>
-
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded">
-                          <input
-                            type="checkbox"
-                            checked={f.autopublicar_web}
-                            onChange={() =>
-                              handleToggleFuente(f, "autopublicar_web")
-                            }
-                          />
-                          <span className="font-semibold">
-                            Autopublicar Web
-                          </span>
-                        </label>
-
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-pink-800 bg-pink-50 px-2.5 py-1 rounded">
-                          <input
-                            type="checkbox"
-                            checked={f.autopublicar_redes}
-                            onChange={() =>
-                              handleToggleFuente(f, "autopublicar_redes")
-                            }
-                          />
-                          <span className="font-semibold">
-                            Autopublicar IG/FB
-                          </span>
-                        </label>
-
                         <button
-                          onClick={() => handleDeleteFuente(f.id)}
-                          className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                          type="button"
+                          onClick={() => {
+                            setNuevaFuenteCat(cat.slug);
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          className="text-xs font-bold text-brand-700 hover:underline"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          + Agregar link a {cat.nombre}
                         </button>
                       </div>
+
+                      {catFuentes.length === 0 ? (
+                        <div className="p-4 text-xs text-slate-400">
+                          Sin links configurados en esta categoría aún.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-100">
+                          {catFuentes.map((f) => (
+                            <div
+                              key={f.id}
+                              className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                            >
+                              <div className="space-y-1 max-w-xl">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`w-2.5 h-2.5 rounded-full ${
+                                      f.activa ? "bg-emerald-500" : "bg-slate-300"
+                                    }`}
+                                  />
+                                  <span className="font-bold text-sm text-slate-900">
+                                    {f.nombre}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 truncate">
+                                  {f.url}
+                                </p>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                                <select
+                                  value={f.ambito_destino || "auto"}
+                                  onChange={(e) =>
+                                    handleChangeFuenteAmbito(
+                                      f,
+                                      e.target.value as AmbitoDestino
+                                    )
+                                  }
+                                  className="border border-slate-300 rounded px-2 py-1 text-xs font-semibold bg-white text-slate-700"
+                                  title="Ubicación en el portal"
+                                >
+                                  <option value="auto">Ámbito: Auto</option>
+                                  <option value="locales">Solo Locales / +Locales</option>
+                                  <option value="nacionales">Solo Nacionales / +Nacionales</option>
+                                  <option value="ambas">Locales y Nacionales</option>
+                                </select>
+
+                                <label className="inline-flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={f.activa}
+                                    onChange={() =>
+                                      handleToggleFuente(f, "activa")
+                                    }
+                                  />
+                                  <span className="font-semibold">Activa</span>
+                                </label>
+
+                                <label className="inline-flex items-center gap-1 cursor-pointer text-emerald-800 bg-emerald-50 px-2 py-1 rounded">
+                                  <input
+                                    type="checkbox"
+                                    checked={f.autopublicar_web}
+                                    onChange={() =>
+                                      handleToggleFuente(f, "autopublicar_web")
+                                    }
+                                  />
+                                  <span className="font-semibold">
+                                    Autopublicar Web
+                                  </span>
+                                </label>
+
+                                <label className="inline-flex items-center gap-1 cursor-pointer text-pink-800 bg-pink-50 px-2 py-1 rounded">
+                                  <input
+                                    type="checkbox"
+                                    checked={f.autopublicar_redes}
+                                    onChange={() =>
+                                      handleToggleFuente(
+                                        f,
+                                        "autopublicar_redes"
+                                      )
+                                    }
+                                  />
+                                  <span className="font-semibold">
+                                    Autopublicar IG/FB
+                                  </span>
+                                </label>
+
+                                <button
+                                  onClick={() => handleDeleteFuente(f.id)}
+                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             </div>
           )}

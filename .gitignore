@@ -21,3 +21,7 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+
+# Mockup fuente pesado (241MB SVG excede límite de 100MB de GitHub)
+mockup/Homepage.svg
+mockup/Homepage.png
