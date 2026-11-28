@@ -1679,7 +1679,7 @@ function AdminDashboardContent() {
                       Recomendado • Sin Tokens ni Permisos de Meta Developers
                     </span>
                     <h2 className="text-xl font-bold text-slate-900 mt-2">
-                      Autopublicación Fácil en Instagram y Facebook (\$0/mes)
+                      Autopublicación Fácil en Instagram y Facebook ($0/mes)
                     </h2>
                     <p className="text-xs text-slate-600 mt-1">
                       Conecta tu Instagram y Facebook iniciando sesión normalmente (sin tokens que vencen) usando <strong>Metricool Free</strong>, <strong>Buffer Free</strong> o <strong>Make.com</strong>.
