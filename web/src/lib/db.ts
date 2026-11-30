@@ -208,14 +208,18 @@ const INITIAL_NOTICIAS: Noticia[] = [
 
 const INITIAL_FUENTES: FuenteScraping[] = [
   {
-    id: "f-chaco-locales-1",
-    nombre: "Chaco Día por Día - Actualidad Chaco",
-    url: "https://chacodiapordia.com/feed/",
+    id: "f-24chaco-oficial",
+    nombre: "24Chaco - Feed Oficial (Regla por Categorías)",
+    url: "https://24chaco.com/feed/",
+    urls: [
+      "https://24chaco.com/feed/",
+      "https://24chaco.com/feed/?paged=2",
+    ],
     tipo: "rss",
     categoria_defecto: "locales",
-    ambito_destino: "locales",
+    ambito_destino: "auto",
     activa: true,
-    autopublicar_web: false,
+    autopublicar_web: true,
     autopublicar_redes: false,
     noticias_extraidas: 0,
   },
@@ -450,10 +454,67 @@ function stripExtendedNoticiaFields(n: Noticia): Record<string, unknown> {
   return rest;
 }
 
+function isStrictLocalChacoArticle(n: Noticia): boolean {
+  const titleLower = (n.titulo || "").trim().toLowerCase();
+  if (!titleLower || titleLower === "google noticias") return false;
+
+  const locLower = (n.localidad || "").trim().toLowerCase();
+  const isNonChacoLoc =
+    locLower === "argentina" ||
+    locLower === "global" ||
+    locLower === "internacional";
+  if (isNonChacoLoc) return false;
+
+  if (n.fuente_url?.includes("24chaco.com")) {
+    return (
+      n.categoria_slug === "locales" ||
+      Boolean(n.categorias_extra?.includes("locales"))
+    );
+  }
+
+  const textLower = `${n.titulo || ""} ${n.bajada || ""}`.toLowerCase();
+  const mentionsResistenciaOrChaco =
+    textLower.includes("resistencia") ||
+    textLower.includes("barranqueras") ||
+    textLower.includes("fontana") ||
+    textLower.includes("puerto vilelas") ||
+    textLower.includes("chaco") ||
+    textLower.includes("chaqueñ") ||
+    textLower.includes("upcp") ||
+    textLower.includes("atech") ||
+    textLower.includes("utre") ||
+    textLower.includes("sameep") ||
+    textLower.includes("secheep");
+
+  if (!mentionsResistenciaOrChaco) return false;
+
+  if (n.categoria_slug === "locales") return true;
+  if (
+    Array.isArray(n.categorias_extra) &&
+    n.categorias_extra.includes("locales")
+  ) {
+    return (
+      locLower.includes("resistencia") ||
+      locLower.includes("barranqueras") ||
+      locLower.includes("fontana") ||
+      locLower.includes("vilelas") ||
+      locLower.includes("chaco")
+    );
+  }
+
+  return false;
+}
+
 function matchesCategoria(n: Noticia, cat?: string): boolean {
   if (!cat) return true;
+  if (cat === "locales") {
+    return isStrictLocalChacoArticle(n);
+  }
   if (n.categoria_slug === cat) return true;
-  if (Array.isArray(n.categorias_extra) && n.categorias_extra.includes(cat as Noticia["categoria_slug"])) {
+  if (
+    Array.isArray(n.categorias_extra) &&
+    n.categorias_extra.includes(cat as Noticia["categoria_slug"])
+  ) {
     return true;
   }
   return false;

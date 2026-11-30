@@ -33,7 +33,7 @@ export const GREMIAL_SOURCES: GremialSourceConfig[] = [
     nombre: "Gremiar Chaco (Local)",
     url: "https://gremiar.com.ar/lugar/nea/chaco/feed/",
     tagBase: "CHACO",
-    ambito: "locales",
+    ambito: "auto",
     requireKeywordFilter: false,
   },
   {
@@ -41,7 +41,7 @@ export const GREMIAL_SOURCES: GremialSourceConfig[] = [
     nombre: "Chaco Día por Día - CGT",
     url: "https://chacodiapordia.com/?s=CGT&feed=rss2",
     tagBase: "CHACO",
-    ambito: "locales",
+    ambito: "auto",
     requireKeywordFilter: true,
   },
   {
@@ -49,7 +49,7 @@ export const GREMIAL_SOURCES: GremialSourceConfig[] = [
     nombre: "Chaco Día por Día - Paritarias",
     url: "https://chacodiapordia.com/?s=paritaria&feed=rss2",
     tagBase: "CHACO",
-    ambito: "locales",
+    ambito: "auto",
     requireKeywordFilter: true,
   },
   {

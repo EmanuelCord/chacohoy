@@ -115,7 +115,7 @@ export default function ExtraSidebar({
           </a>
 
           <a
-            href="https://www.facebook.com"
+            href="https://www.facebook.com/chacohoy.ar"
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-3 p-1.5 rounded-[3px] hover:bg-[#F6F9FD] transition group"

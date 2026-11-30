@@ -142,27 +142,56 @@ def extraer_imagen_articulo(article_url: str, entry: dict) -> str:
     return "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1200&q=80"
 
 
+def map_rss_category(entry, default_cat: str) -> str:
+    """Mapea etiquetas <category> del feed RSS (ej. https://24chaco.com/feed/) a las 8 categorías oficiales."""
+    cat_map = {
+        "locales": "locales",
+        "local": "locales",
+        "resistencia": "locales",
+        "gran resistencia": "locales",
+        "interior": "interior",
+        "provinciales": "interior",
+        "politica": "politica",
+        "política": "politica",
+        "gremial": "gremial",
+        "gremiales": "gremial",
+        "economia": "economia",
+        "economía": "economia",
+        "nacionales": "nacionales",
+        "internacionales": "internacionales",
+        "tecnologia": "tecnologia",
+        "tecnología": "tecnologia",
+    }
+    for tag in getattr(entry, "tags", []) or []:
+        term = str(getattr(tag, "term", "") or tag.get("term", "")).strip().lower()
+        if term in cat_map:
+            return cat_map[term]
+    return default_cat
+
+
 def run_worker():
     print(f"[{datetime.now(timezone.utc).isoformat()}] Iniciando Recopilador IA Chaco Hoy...")
     feeds = [
+        ("https://24chaco.com/feed/", "locales"),
         ("https://www.bing.com/news/search?q=Axel+Kicillof+Peronismo&format=rss&setlang=es-AR", "politica"),
         ("https://gremiar.com.ar/lugar/nea/chaco/feed/", "gremial"),
         ("https://www.infogremiales.com.ar/feed/", "gremial"),
-        ("https://chacodiapordia.com/feed/", "locales"),
     ]
 
     for feed_url, default_cat in feeds:
         parsed = feedparser.parse(feed_url)
         print(f"Feed {feed_url} -> {len(parsed.entries)} entradas")
-        for entry in parsed.entries[:3]:
+        limit = 10 if "24chaco.com" in feed_url else 3
+        for entry in parsed.entries[:limit]:
             clean_title = entry.title.split(" - ")[0]
             summary = BeautifulSoup(getattr(entry, "summary", ""), "html.parser").get_text()
             if debe_excluir(f"{clean_title} {summary}"):
                 print(f" -> [OMITIDA por filtro editorial] {clean_title}")
                 continue
             link = getattr(entry, "link", "")
+            mapped_cat = map_rss_category(entry, default_cat)
             imagen_url = extraer_imagen_articulo(link, entry)
-            resultado = clasificar_Con_gemini(clean_title, summary, default_cat)
+            resultado = clasificar_Con_gemini(clean_title, summary, mapped_cat)
             resultado["imagen_url"] = imagen_url
             print(f" -> [{resultado['categoria'].upper()} | {resultado['localidad']}] {resultado['titulo_reescrito']} (Foto: {imagen_url})")
 

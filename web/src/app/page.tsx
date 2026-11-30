@@ -19,12 +19,42 @@ function byCategory(
   slug: CategoriaSlug,
   fallbackStart = 0
 ): Noticia[] {
-  const exact = noticias.filter(
+  const cleanPool = noticias.filter(
+    (n) => (n.titulo || "").trim().toLowerCase() !== "google noticias"
+  );
+
+  if (slug === "locales") {
+    const strictLocales = cleanPool.filter((n) => {
+      const loc = (n.localidad || "").toLowerCase();
+      const isNonChaco =
+        loc === "argentina" || loc === "global" || loc === "internacional";
+      if (n.categoria_slug === "locales") return !isNonChaco;
+      if (n.categorias_extra?.includes("locales")) {
+        return (
+          loc.includes("resistencia") ||
+          loc.includes("barranqueras") ||
+          loc.includes("fontana") ||
+          loc.includes("vilelas") ||
+          (loc.includes("chaco") && !isNonChaco)
+        );
+      }
+      return false;
+    });
+    // Priorizar noticias de 24chaco.com / Resistencia
+    const sorted = [...strictLocales].sort((a, b) => {
+      const a24 = a.fuente_url?.includes("24chaco.com") ? 1 : 0;
+      const b24 = b.fuente_url?.includes("24chaco.com") ? 1 : 0;
+      return b24 - a24;
+    });
+    if (sorted.length > 0) return sorted;
+  }
+
+  const exact = cleanPool.filter(
     (n) =>
       n.categoria_slug === slug || n.categorias_extra?.includes(slug)
   );
   if (exact.length > 0) return exact;
-  return noticias.slice(fallbackStart, fallbackStart + 4);
+  return cleanPool.slice(fallbackStart, fallbackStart + 4);
 }
 
 export default async function HomePage({

@@ -159,7 +159,7 @@ export default function Header({ trending = [] }: { trending?: Noticia[] }) {
           <div className="flex items-center gap-2 shrink-0">
             <div className="hidden sm:flex items-center gap-1.5">
               <a
-                href="https://www.facebook.com"
+                href="https://www.facebook.com/chacohoy.ar"
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Facebook Chaco Hoy"

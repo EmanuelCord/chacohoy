@@ -75,12 +75,13 @@ export function stripExternalMediaNames(text: string): string {
     .replace(/\bLetra P\b/gi, "este medio")
     .replace(/\bChaco D[ií]a por D[ií]a\b/gi, "fuentes locales")
     .replace(/\bInfoGremiales\b/gi, "fuentes sindicales")
+    .replace(/\b24\s*chaco(?:\.com)?\b/gi, "Chaco Hoy")
     .replace(
-      /\s+-\s+(?:Infobae|Clar[ií]n(?:\.com)?|La Naci[oó]n|Ámbito|Ambito(?:\.com)?|P[aá]gina\s*\/?\s*12|P[aá]gina\|12|Letra P|Perfil|TN|Todo Noticias|El Cronista|Cronista|DW(?:\.com)?|3DJuegos|La Pol[ií]tica Online|Rosario3|La Voz|MDZ Online|BAE Negocios|El Destape|Agencia EFE|Reuters|Chaco D[ií]a por D[ií]a|InfoGremiales|Gremiar|Gremial Online)\b.*$/gi,
+      /\s+-\s+(?:Infobae|Clar[ií]n(?:\.com)?|La Naci[oó]n|Ámbito|Ambito(?:\.com)?|P[aá]gina\s*\/?\s*12|P[aá]gina\|12|Letra P|Perfil|TN|Todo Noticias|El Cronista|Cronista|DW(?:\.com)?|3DJuegos|La Pol[ií]tica Online|Rosario3|La Voz|MDZ Online|BAE Negocios|El Destape|Agencia EFE|Reuters|Chaco D[ií]a por D[ií]a|InfoGremiales|Gremiar|Gremial Online|24\s*Chaco)\b.*$/gi,
       ""
     )
     .replace(
-      /\b(?:según|a través de|fuente original:|publicó|informó)\s+(?:Infobae|Clar[ií]n|Clarin\.com|La Naci[oó]n|Ámbito|Ambito|P[aá]gina\/12|P[aá]gina\|12|Letra P|Google News|DW\.com|3DJuegos|InfoGremiales|Chaco D[ií]a por D[ií]a)[^.]*\./gi,
+      /\b(?:según|a través de|fuente original:|publicó|informó)\s+(?:Infobae|Clar[ií]n|Clarin\.com|La Naci[oó]n|Ámbito|Ambito|P[aá]gina\/12|P[aá]gina\|12|Letra P|Google News|DW\.com|3DJuegos|InfoGremiales|Chaco D[ií]a por D[ií]a|24\s*Chaco)[^.]*\./gi,
       ""
     )
     .replace(/\s+/g, " ")
@@ -198,6 +199,8 @@ export interface ListedNewsCard {
   imageUrl: string;
   bajada?: string;
   paragraphs?: string[];
+  categories?: string[];
+  pubDate?: string;
 }
 
 export async function scrapeArticlePage(articleUrl: string): Promise<{
@@ -412,17 +415,163 @@ export async function scrapeRssFeedListing(
         decodeHtmlEntities(rawSummary.replace(/<[^>]+>/g, " "))
       );
 
+      const rawCategories = Array.isArray(item.categories)
+        ? item.categories
+            .map((c: unknown) => {
+              if (typeof c === "string") return c.trim();
+              if (c && typeof c === "object" && "_" in c) {
+                return String((c as { _?: string })._ || "").trim();
+              }
+              return "";
+            })
+            .filter(Boolean)
+        : [];
+
+      const extractedParagraphs: string[] = [];
+      if (rawSummary && rawSummary.includes("<p")) {
+        const pMatches = rawSummary.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi);
+        for (const pm of pMatches) {
+          const cleanP = stripExternalMediaNames(
+            decodeHtmlEntities(pm[1].replace(/<[^>]+>/g, " "))
+          );
+          if (cleanP.length > 45 && !shouldExcludeArticle(cleanP)) {
+            extractedParagraphs.push(cleanP);
+          }
+        }
+      }
+
       results.push({
         title: toSentenceCaseHeadline(rawTitle),
         link,
         imageUrl,
-        bajada: cleanDesc.slice(0, 260),
+        bajada: (extractedParagraphs[0] || cleanDesc).slice(0, 260),
+        paragraphs:
+          extractedParagraphs.length > 0 ? extractedParagraphs : undefined,
+        categories: rawCategories.length > 0 ? rawCategories : undefined,
+        pubDate: item.isoDate || item.pubDate || undefined,
       });
     }
   } catch (e) {
     console.warn("Error leyendo RSS:", feedUrl, e);
   }
   return results;
+}
+
+/**
+ * Extractor oficial para https://24chaco.com/feed/
+ * Combina las etiquetas <category> y cuerpo del RSS con la API WP-JSON (_embed)
+ * para obtener la foto destacada real sin raspar menús laterales del tema TagDiv.
+ */
+export async function scrape24ChacoFeedListing(
+  feedUrl: string,
+  maxItems = 20
+): Promise<ListedNewsCard[]> {
+  const rssCards = await scrapeRssFeedListing(feedUrl, maxItems);
+
+  const wpMediaByUrl = new Map<string, string>();
+  const wpMediaBySlug = new Map<string, string>();
+  const wpExtraCards: ListedNewsCard[] = [];
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const wpRes = await fetch(
+      "https://24chaco.com/wp-json/wp/v2/posts?per_page=25&_embed",
+      {
+        signal: controller.signal,
+        headers: { "User-Agent": BROWSER_UA },
+      }
+    );
+    clearTimeout(timeout);
+
+    if (wpRes.ok) {
+      const posts = (await wpRes.json()) as Array<{
+        link?: string;
+        slug?: string;
+        date?: string;
+        title?: { rendered?: string };
+        excerpt?: { rendered?: string };
+        content?: { rendered?: string };
+        _embedded?: {
+          "wp:featuredmedia"?: Array<{ source_url?: string }>;
+          "wp:term"?: Array<Array<{ taxonomy?: string; name?: string }>>;
+        };
+      }>;
+
+      for (const p of posts) {
+        const cleanLink = (p.link || "").replace(/\/$/, "").trim();
+        const mediaUrl =
+          p._embedded?.["wp:featuredmedia"]?.[0]?.source_url || "";
+        if (mediaUrl && !isIgnoredImage(mediaUrl)) {
+          if (cleanLink) wpMediaByUrl.set(cleanLink, mediaUrl);
+          if (p.slug) wpMediaBySlug.set(p.slug, mediaUrl);
+        }
+
+        const rawTitle = stripExternalMediaNames(
+          decodeHtmlEntities((p.title?.rendered || "").replace(/<[^>]+>/g, " "))
+        );
+        const contentHtml = p.content?.rendered || "";
+        const paragraphs: string[] = [];
+        for (const pm of contentHtml.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)) {
+          const cleanP = stripExternalMediaNames(
+            decodeHtmlEntities(pm[1].replace(/<[^>]+>/g, " "))
+          );
+          if (cleanP.length > 45 && !shouldExcludeArticle(cleanP)) {
+            paragraphs.push(cleanP);
+          }
+        }
+        const cats = (p._embedded?.["wp:term"]?.[0] || [])
+          .filter((t) => t.taxonomy === "category" && t.name)
+          .map((t) => t.name as string);
+
+        if (
+          rawTitle &&
+          p.link &&
+          !shouldExcludeArticle(`${rawTitle} ${paragraphs.join(" ")}`)
+        ) {
+          wpExtraCards.push({
+            title: toSentenceCaseHeadline(rawTitle),
+            link: p.link,
+            imageUrl: mediaUrl,
+            bajada: (paragraphs[0] || rawTitle).slice(0, 260),
+            paragraphs: paragraphs.length > 0 ? paragraphs : undefined,
+            categories: cats.length > 0 ? cats : undefined,
+            pubDate: p.date,
+          });
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("WP-JSON 24chaco fallback:", e);
+  }
+
+  const enriched = rssCards.map((card) => {
+    const cleanLink = card.link.replace(/\/$/, "").trim();
+    const slugPart = cleanLink.split("/").pop() || "";
+    const matchedMedia =
+      card.imageUrl ||
+      wpMediaByUrl.get(cleanLink) ||
+      wpMediaBySlug.get(slugPart) ||
+      "";
+    return {
+      ...card,
+      imageUrl: matchedMedia,
+    };
+  });
+
+  for (const extra of wpExtraCards) {
+    if (enriched.length >= maxItems) break;
+    const cleanExtraLink = extra.link.replace(/\/$/, "").trim();
+    if (
+      !enriched.some(
+        (c) => c.link.replace(/\/$/, "").trim() === cleanExtraLink
+      )
+    ) {
+      enriched.push(extra);
+    }
+  }
+
+  return enriched.slice(0, maxItems);
 }
 
 export async function scrapeLetraPListing(
@@ -580,27 +729,46 @@ export function clasificarGeografiaChaco(
   let localidadFinal = "Chaco";
 
   if (categoriaDefecto === "gremial") {
-    const esChaco =
-      interiorExtra.some((loc) => lower.includes(loc.toLowerCase())) ||
-      LOCALIDADES_GRAN_RESISTENCIA.some((loc) =>
-        lower.includes(loc.toLowerCase())
-      ) ||
-      lower.includes("chaco") ||
+    const mentionsGranResistencia = LOCALIDADES_GRAN_RESISTENCIA.some((loc) =>
+      lower.includes(loc.toLowerCase())
+    );
+    const mentionsInterior = interiorExtra.some((loc) =>
+      lower.includes(loc.toLowerCase())
+    );
+    const isChacoLocal =
+      mentionsGranResistencia ||
       lower.includes("upcp") ||
       lower.includes("atech") ||
-      lower.includes("utre");
+      lower.includes("utre") ||
+      lower.includes("ate chaco") ||
+      lower.includes("cgt chaco") ||
+      lower.includes("chaco");
 
-    localidadFinal = esChaco ? "Resistencia, Chaco" : "Argentina";
-    if (ambitoDestino === "locales" || (ambitoDestino === "auto" && esChaco)) {
+    if (mentionsGranResistencia) {
+      const matchedCity =
+        LOCALIDADES_GRAN_RESISTENCIA.find((loc) =>
+          lower.includes(loc.toLowerCase())
+        ) || "Resistencia";
+      localidadFinal = matchedCity;
       categoriasExtra.push("locales");
-    } else if (
-      ambitoDestino === "nacionales" ||
-      (ambitoDestino === "auto" && !esChaco)
-    ) {
-      categoriasExtra.push("nacionales");
-    } else if (ambitoDestino === "ambas") {
-      categoriasExtra.push("locales", "nacionales");
+    } else if (mentionsInterior) {
+      const matchedTown =
+        interiorExtra.find((loc) => lower.includes(loc.toLowerCase())) ||
+        "Interior del Chaco";
+      localidadFinal = matchedTown;
+      categoriasExtra.push("interior");
+    } else if (isChacoLocal) {
+      localidadFinal = "Resistencia, Chaco";
+      if (ambitoDestino === "locales" || ambitoDestino === "ambas") {
+        categoriasExtra.push("locales");
+      }
+    } else {
+      localidadFinal = "Argentina";
+      if (ambitoDestino === "nacionales" || ambitoDestino === "ambas" || ambitoDestino === "auto") {
+        categoriasExtra.push("nacionales");
+      }
     }
+
     return {
       categoria: "gremial",
       localidad: localidadFinal,
@@ -608,7 +776,20 @@ export function clasificarGeografiaChaco(
     };
   }
 
+  const isBuenosAiresContext =
+    (lower.includes("bonaerense") ||
+      lower.includes("buenos aires") ||
+      lower.includes("kicillof") ||
+      lower.includes("conurbano")) &&
+    !lower.includes("chaco");
+
   for (const loc of interiorExtra) {
+    if (
+      isBuenosAiresContext &&
+      (loc === "San Martín" || loc === "General José de San Martín")
+    ) {
+      continue;
+    }
     if (lower.includes(loc.toLowerCase())) {
       categoriaFinal =
         categoriaDefecto === "politica" ? "politica" : "interior";
@@ -668,6 +849,202 @@ export function clasificarGeografiaChaco(
     categoria: categoriaFinal,
     localidad: localidadFinal,
     categorias_extra: categoriasExtra,
+  };
+}
+
+function normalizeTextSimple(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function isResistenciaOrLocalChacoText(text: string): boolean {
+  const norm = normalizeTextSimple(text);
+  const markers = [
+    "resistencia",
+    "barranqueras",
+    "fontana",
+    "puerto vilelas",
+    "gran resistencia",
+    "chaco for ever",
+    "chacra 213",
+    "central norte",
+    "sameep",
+    "secheep",
+    "educacion del chaco",
+    "hacienda del chaco",
+    "gobierno del chaco",
+    "chaco",
+  ];
+  return markers.some((m) => norm.includes(m));
+}
+
+function mapRssCategoryName(rawCategory: string): CategoriaSlug | null {
+  const norm = normalizeTextSimple(rawCategory);
+  if (!norm) return null;
+
+  if (
+    norm === "locales" ||
+    norm === "local" ||
+    norm.includes("gran resistencia") ||
+    norm === "resistencia" ||
+    norm === "ciudad" ||
+    norm === "sociedad" ||
+    norm === "deportes" ||
+    norm === "policiales"
+  ) {
+    return "locales";
+  }
+  if (norm === "interior" || norm === "provinciales") {
+    return "interior";
+  }
+  if (norm === "politica" || norm === "legislatura") {
+    return "politica";
+  }
+  if (
+    norm === "gremial" ||
+    norm === "gremiales" ||
+    norm.includes("sindicat") ||
+    norm === "trabajo" ||
+    norm === "paritarias"
+  ) {
+    return "gremial";
+  }
+  if (
+    norm === "economia" ||
+    norm === "produccion" ||
+    norm === "agro" ||
+    norm === "campo" ||
+    norm === "comercio" ||
+    norm === "finanzas"
+  ) {
+    return "economia";
+  }
+  if (norm === "nacionales" || norm === "nacional" || norm === "pais" || norm === "argentina") {
+    return "nacionales";
+  }
+  if (
+    norm === "internacionales" ||
+    norm === "internacional" ||
+    norm === "mundo" ||
+    norm === "exterior" ||
+    norm === "mercosur"
+  ) {
+    return "internacionales";
+  }
+  if (norm === "tecnologia" || norm === "ciencia" || norm === "innovacion") {
+    return "tecnologia";
+  }
+  return null;
+}
+
+/**
+ * Regla oficial para el feed https://24chaco.com/feed/
+ * Mapea sus <category> a las 8 categorías oficiales de ChacoHoy y refina localidad (Resistencia vs Interior).
+ */
+export function classifyFrom24ChacoFeed(params: {
+  title: string;
+  text: string;
+  rssCategories?: string[];
+}): {
+  categoria: CategoriaSlug;
+  localidad: string;
+  categorias_extra: CategoriaSlug[];
+} {
+  const fullText = `${params.title} ${params.text}`;
+  const normText = normalizeTextSimple(fullText);
+
+  const mappedList: CategoriaSlug[] = [];
+  for (const rawCat of params.rssCategories || []) {
+    const mapped = mapRssCategoryName(rawCat);
+    if (mapped && !mappedList.includes(mapped)) {
+      mappedList.push(mapped);
+    }
+  }
+
+  const interiorTowns = [
+    ...LOCALIDADES_INTERIOR_CHACO,
+    "Tres Isletas",
+    "Pampa del Infierno",
+    "El Impenetrable",
+    "Fuerte Esperanza",
+    "Pampa del Indio",
+    "Makallé",
+    "Basail",
+    "Las Palmas",
+    "La Leonesa",
+    "Puerto Las Palmas",
+  ];
+
+  const matchedInterior = interiorTowns.find((town) =>
+    normText.includes(normalizeTextSimple(town))
+  );
+  const matchedGranResistencia = LOCALIDADES_GRAN_RESISTENCIA.find((city) =>
+    normText.includes(normalizeTextSimple(city))
+  );
+
+  // Prioridad de categoría principal:
+  // Si el feed trae categorías específicas (interior, politica, gremial, economia, internacionales, tecnologia, nacionales),
+  // o si trae ["Locales", "Tecnología"] / ["Locales", "Nacionales"], se respeta el orden del feed y se guardan extras.
+  const normTitle = normalizeTextSimple(params.title);
+  const titleMentionsResistencia = LOCALIDADES_GRAN_RESISTENCIA.some((city) =>
+    normTitle.includes(normalizeTextSimple(city))
+  );
+
+  let primary: CategoriaSlug = mappedList[0] || "locales";
+
+  if (
+    matchedInterior &&
+    !titleMentionsResistencia &&
+    !mappedList.includes("nacionales") &&
+    !mappedList.includes("internacionales")
+  ) {
+    if (
+      mappedList.length === 0 ||
+      mappedList.includes("interior") ||
+      (primary === "locales" && !matchedGranResistencia)
+    ) {
+      primary = "interior";
+    }
+  }
+
+  // Determinar localidad precisa
+  let localidad = "Resistencia";
+  if (primary === "interior") {
+    localidad = matchedInterior || "Interior del Chaco";
+  } else if (primary === "locales") {
+    localidad = matchedGranResistencia || "Resistencia";
+  } else if (primary === "internacionales") {
+    localidad = matchedGranResistencia || (normText.includes("chaco") ? "Chaco" : "Internacional");
+  } else if (primary === "nacionales") {
+    localidad = matchedInterior || matchedGranResistencia || "Argentina";
+  } else {
+    localidad =
+      matchedGranResistencia ||
+      matchedInterior ||
+      (normText.includes("chaco") ? "Resistencia" : "Argentina");
+  }
+
+  const extras: CategoriaSlug[] = mappedList.filter((c) => c !== primary);
+  if (matchedInterior && primary !== "interior" && !extras.includes("interior")) {
+    extras.push("interior");
+  }
+  if (
+    (matchedGranResistencia || isResistenciaOrLocalChacoText(fullText)) &&
+    primary !== "locales" &&
+    primary !== "interior" &&
+    !extras.includes("locales") &&
+    mappedList.includes("locales")
+  ) {
+    extras.push("locales");
+  }
+
+  return {
+    categoria: primary,
+    localidad,
+    categorias_extra: extras,
   };
 }
 

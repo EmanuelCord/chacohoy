@@ -6,6 +6,7 @@ import {
   getFuentes,
   getLogs,
   getNoticias,
+  saveFuente,
   saveNoticia,
 } from "@/lib/db";
 import {
@@ -15,9 +16,11 @@ import {
 } from "@/lib/editorial-filters";
 import {
   buildComprehensiveArticle,
+  classifyFrom24ChacoFeed,
   clasificarGeografiaChaco,
   findNewsImageByHeadline,
   ListedNewsCard,
+  scrape24ChacoFeedListing,
   scrapeArticlePage,
   scrapeGoogleNewsTopicListing,
   scrapeLetraPListing,
@@ -27,13 +30,15 @@ import {
 } from "@/lib/news-extractor";
 import { runGremialIngestor } from "@/services/gremial-ingestor";
 
+const CHACO_24_FEED_URLS = ["https://24chaco.com/feed/"];
+
 export async function GET() {
   const logs = await getLogs();
   return NextResponse.json({ logs });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
 
   if (body.action === "rewrite_text") {
     const articleUrl: string = body.articleUrl || "";
@@ -90,27 +95,119 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // 1. Limpiar fuente chaco.gob.ar si existía y purgar noticias que mencionen términos excluidos (Zdero) o vengan de chaco.gob.ar
+  // 1. Limpiar fuentes heredadas (chaco.gob.ar / chacodiapordia feed general) y asegurar regla oficial 24chaco.com/feed/
   const allFuentes = await getFuentes();
   for (const f of allFuentes) {
-    if (f.url.includes("chaco.gob.ar")) {
+    if (
+      f.url.includes("chaco.gob.ar") ||
+      f.url === "https://chacodiapordia.com/feed/"
+    ) {
       await deleteFuente(f.id);
     }
   }
 
+  const has24Chaco = (await getFuentes()).some((f) =>
+    f.url.includes("24chaco.com/feed")
+  );
+  if (!has24Chaco) {
+    await saveFuente({
+      id: "f-24chaco-oficial",
+      nombre: "24Chaco - Feed Oficial (Regla por Categorías)",
+      url: "https://24chaco.com/feed/",
+      urls: CHACO_24_FEED_URLS,
+      tipo: "rss",
+      categoria_defecto: "locales",
+      ambito_destino: "auto",
+      activa: true,
+      autopublicar_web: true,
+      autopublicar_redes: false,
+    });
+  }
+
+  // 2. Purgar noticias excluidas, de chaco.gob.ar, placeholders "Google Noticias",
+  // limpiar etiqueta errónea "locales" en notas nacionales/no-Chaco y falsos positivos de San Martín (Buenos Aires).
   const prevNoticias = await getNoticias();
   for (const prev of prevNoticias) {
+    const titleLower = (prev.titulo || "").trim().toLowerCase();
     if (
       shouldExcludeArticle(`${prev.titulo} ${prev.bajada} ${prev.contenido_html}`) ||
-      (prev.fuente_url && prev.fuente_url.includes("chaco.gob.ar"))
+      (prev.fuente_url && prev.fuente_url.includes("chaco.gob.ar")) ||
+      titleLower === "google noticias"
     ) {
       await deleteNoticia(prev.id);
+      continue;
+    }
+
+    const textLower = `${prev.titulo} ${prev.bajada}`.toLowerCase();
+    const mentionsChacoLocal =
+      textLower.includes("resistencia") ||
+      textLower.includes("barranqueras") ||
+      textLower.includes("fontana") ||
+      textLower.includes("puerto vilelas") ||
+      textLower.includes("chaco") ||
+      textLower.includes("chaqueñ") ||
+      textLower.includes("upcp") ||
+      textLower.includes("atech") ||
+      textLower.includes("utre");
+
+    let changed = false;
+    let nextCat = prev.categoria_slug;
+    let nextLoc = prev.localidad;
+    let nextExtras = Array.isArray(prev.categorias_extra)
+      ? [...prev.categorias_extra]
+      : [];
+
+    // Corregir falso positivo de San Martín (Buenos Aires) en Interior
+    if (
+      prev.localidad === "San Martín" &&
+      (textLower.includes("bonaerense") || textLower.includes("kicillof")) &&
+      !textLower.includes("chaco")
+    ) {
+      nextLoc = "Argentina";
+      nextExtras = nextExtras.filter((c) => c !== "interior");
+      if (nextCat === "interior") nextCat = "politica";
+      changed = true;
+    }
+
+    // Quitar de Locales notas nacionales que no mencionan Resistencia/Chaco
+    if (!prev.fuente_url?.includes("24chaco.com") && !mentionsChacoLocal) {
+      if (nextExtras.includes("locales")) {
+        nextExtras = nextExtras.filter((c) => c !== "locales");
+        changed = true;
+      }
+      if (nextCat === "locales") {
+        nextCat =
+          textLower.includes("dólar") || textLower.includes("deuda")
+            ? "economia"
+            : "nacionales";
+        nextLoc = "Argentina";
+        changed = true;
+      } else if (nextLoc === "Chaco" || nextLoc === "Resistencia") {
+        nextLoc = "Argentina";
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await saveNoticia({
+        ...prev,
+        categoria_slug: nextCat,
+        localidad: nextLoc,
+        categorias_extra: nextExtras,
+      });
     }
   }
 
   const fuentes = (await getFuentes()).filter(
     (f) => f.activa && f.categoria_defecto !== "gremial"
   );
+  // Priorizar 24chaco.com primero para que encabece Locales e Interior
+  fuentes.sort((a, b) => {
+    const a24 = a.url.includes("24chaco.com") ? 1 : 0;
+    const b24 = b.url.includes("24chaco.com") ? 1 : 0;
+    return b24 - a24;
+  });
+
   const existentes = await getNoticias();
   let nuevas = 0;
 
@@ -119,10 +216,13 @@ export async function POST(req: NextRequest) {
       fuente.urls && fuente.urls.length > 0 ? fuente.urls : [fuente.url];
 
     for (const sourceUrl of urlsList) {
+      const is24Chaco = sourceUrl.includes("24chaco.com/feed");
       let cards: ListedNewsCard[] = [];
-      const maxPerUrl = 3;
+      const maxPerUrl = is24Chaco ? 20 : 3;
 
-      if (sourceUrl.includes("letrap.com.ar")) {
+      if (is24Chaco) {
+        cards = await scrape24ChacoFeedListing(sourceUrl, 20);
+      } else if (sourceUrl.includes("letrap.com.ar")) {
         cards = await scrapeLetraPListing(sourceUrl);
       } else if (sourceUrl.includes("news.google.com/topics/")) {
         cards = await scrapeGoogleNewsTopicListing(sourceUrl);
@@ -134,7 +234,11 @@ export async function POST(req: NextRequest) {
       for (const card of cards) {
         if (addedFromThisUrl >= maxPerUrl) break;
 
-        if (shouldExcludeArticle(`${card.title} ${card.bajada || ""}`)) {
+        if (
+          !card.title ||
+          card.title.trim().toLowerCase() === "google noticias" ||
+          shouldExcludeArticle(`${card.title} ${card.bajada || ""}`)
+        ) {
           continue;
         }
 
@@ -146,23 +250,33 @@ export async function POST(req: NextRequest) {
         if (yaExiste) continue;
 
         let tituloFinal = toSentenceCaseHeadline(card.title);
-        let existingParagraphs: string[] = card.bajada ? [card.bajada] : [];
+        let existingParagraphs: string[] =
+          card.paragraphs && card.paragraphs.length > 0
+            ? card.paragraphs
+            : card.bajada
+            ? [card.bajada]
+            : [];
         let imgFinal = card.imageUrl;
 
         if (
-          sourceUrl.includes("letrap.com.ar") ||
-          !imgFinal ||
-          existingParagraphs.length === 0
+          !is24Chaco &&
+          (sourceUrl.includes("letrap.com.ar") ||
+            !imgFinal ||
+            existingParagraphs.length < 2)
         ) {
           const detail = await scrapeArticlePage(card.link);
-          if (detail.title) tituloFinal = toSentenceCaseHeadline(detail.title);
-          if (detail.paragraphs && detail.paragraphs.length > 0) {
+          if (detail.title) {
+            tituloFinal = toSentenceCaseHeadline(detail.title);
+          }
+          if (detail.paragraphs && detail.paragraphs.length > existingParagraphs.length) {
             existingParagraphs = detail.paragraphs;
           }
           if (!imgFinal && detail.imageUrl) imgFinal = detail.imageUrl;
         }
 
         if (
+          !tituloFinal ||
+          tituloFinal.trim().toLowerCase() === "google noticias" ||
           shouldExcludeArticle(`${tituloFinal} ${existingParagraphs.join(" ")}`)
         ) {
           continue;
@@ -176,11 +290,17 @@ export async function POST(req: NextRequest) {
             "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1200&q=80";
         }
 
-        const geo = clasificarGeografiaChaco(
-          `${tituloFinal} ${existingParagraphs.join(" ")}`,
-          fuente.categoria_defecto,
-          fuente.ambito_destino || "auto"
-        );
+        const geo = is24Chaco
+          ? classifyFrom24ChacoFeed({
+              title: tituloFinal,
+              text: existingParagraphs.join(" "),
+              rssCategories: card.categories,
+            })
+          : clasificarGeografiaChaco(
+              `${tituloFinal} ${existingParagraphs.join(" ")}`,
+              fuente.categoria_defecto,
+              fuente.ambito_destino || "auto"
+            );
 
         const built = await buildComprehensiveArticle({
           titulo: tituloFinal,
@@ -188,6 +308,11 @@ export async function POST(req: NextRequest) {
           localidad: geo.localidad,
           existingParagraphs,
         });
+
+        const parsedPubDate =
+          card.pubDate && !Number.isNaN(Date.parse(card.pubDate))
+            ? new Date(card.pubDate).toISOString()
+            : undefined;
 
         const guardada = await saveNoticia({
           titulo: tituloFinal,
@@ -209,12 +334,13 @@ export async function POST(req: NextRequest) {
           imagen_caption: `${built.volanta} — ChacoHoy`,
           autor: "Redacción ChacoHoy",
           estado:
-            fuente.autopublicar_web || addedFromThisUrl < 2
+            is24Chaco || fuente.autopublicar_web || addedFromThisUrl < 2
               ? "publicado"
               : "borrador",
           destacada: addedFromThisUrl === 0 && nuevas < 3,
           es_ia: true,
           fuente_url: card.link,
+          published_at: parsedPubDate,
         });
 
         existentes.unshift(guardada);
@@ -231,13 +357,13 @@ export async function POST(req: NextRequest) {
   await addLog({
     tipo: "scraper",
     estado: "exito",
-    mensaje: `Recopilador actualizó ${nuevas} noticias (foco Kicillof/Peronismo/Socialismo/Patria Soberana y Gremial; filtro anti-Zdero activo).`,
+    mensaje: `Recopilador actualizó ${nuevas} noticias con regla oficial 24Chaco (Locales/Interior/Tecnología/Nacionales/Internacionales) y Gremial.`,
   });
 
   return NextResponse.json({
     ok: true,
     nuevas,
     gremial: gremialSummary,
-    message: `¡Recopilación completada! Se sumaron ${nuevas} noticias (incluyendo ${gremialSummary.processed} de Gremial) sin contenido excluido.`,
+    message: `¡Recopilación completada! Se sumaron ${nuevas} noticias ordenadas por categoría (regla 24chaco.com/feed/ activa).`,
   });
 }
