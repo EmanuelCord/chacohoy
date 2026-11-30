@@ -1,11 +1,19 @@
 import type { Metadata, Viewport } from "next";
+import { Open_Sans } from "next/font/google";
 import "./globals.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { getNoticias } from "@/lib/db";
 
+const openSans = Open_Sans({
+  subsets: ["latin"],
+  weight: ["300", "400", "600", "700", "800"],
+  variable: "--font-open-sans",
+  display: "swap",
+});
+
 export const viewport: Viewport = {
-  themeColor: "#1638b5",
+  themeColor: "#3E5062",
 };
 
 export const metadata: Metadata = {
@@ -33,24 +41,25 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const publicadas = await getNoticias({ soloPublicadas: true });
-  const internacionales = publicadas
-    .filter((n) => n.categoria_slug === "internacionales")
-    .slice(0, 6);
-  const populares = [...publicadas]
-    .sort((a, b) => (b.vistas || 0) - (a.vistas || 0))
-    .slice(0, 3);
+  const trending = publicadas.slice(0, 6);
+  const recientes = publicadas.slice(0, 4);
+  const sortedByViews = [...publicadas].sort(
+    (a, b) => (b.vistas || 0) - (a.vistas || 0)
+  );
+  const hasDistinctViews =
+    new Set(publicadas.map((n) => n.vistas || 0)).size > 1;
+  const populares = hasDistinctViews
+    ? sortedByViews.slice(0, 4)
+    : publicadas
+        .filter((n) => !recientes.some((r) => r.id === n.id))
+        .slice(0, 4);
 
   return (
-    <html lang="es">
-      <body className="min-h-screen flex flex-col bg-white text-slate-900">
-        <Header />
+    <html lang="es" className={openSans.variable}>
+      <body className="min-h-screen flex flex-col bg-[#ECF0F5] text-black/75 font-sans">
+        <Header trending={trending} />
         <div className="flex-1">{children}</div>
-        <Footer
-          populares={populares}
-          internacionales={
-            internacionales.length > 0 ? internacionales : publicadas.slice(0, 6)
-          }
-        />
+        <Footer populares={populares} recientes={recientes} />
       </body>
     </html>
   );

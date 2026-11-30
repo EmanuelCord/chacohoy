@@ -90,7 +90,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Locales",
     slug: "locales",
     descripcion: "Gran Resistencia: Resistencia, Barranqueras, Fontana y Puerto Vilelas",
-    color: "#1638b5",
+    color: "#7AC8CC",
     orden: 1,
   },
   {
@@ -98,7 +98,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Interior",
     slug: "interior",
     descripcion: "Sáenz Peña, Villa Ángela, Charata, Castelli, San Martín y toda la provincia",
-    color: "#0284c7",
+    color: "#3BB3A9",
     orden: 2,
   },
   {
@@ -106,7 +106,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Política",
     slug: "politica",
     descripcion: "Axel Kicillof, Peronismo, Socialismo, Patria Soberana y agenda política",
-    color: "#1e3a8a",
+    color: "#E6543D",
     orden: 3,
   },
   {
@@ -114,7 +114,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Gremial",
     slug: "gremial",
     descripcion: "Sindicatos, CGT, CTA, UPCP, ATE, ATECH, UTRE y paritarias en Chaco y el país",
-    color: "#1638b5",
+    color: "#54D0E2",
     orden: 4,
   },
   {
@@ -122,7 +122,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Economía",
     slug: "economia",
     descripcion: "Comercio, agro, industria, mercados y finanzas",
-    color: "#0369a1",
+    color: "#8BD623",
     orden: 5,
   },
   {
@@ -130,7 +130,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Nacionales",
     slug: "nacionales",
     descripcion: "Actualidad de la República Argentina con impacto federal",
-    color: "#1d4ed8",
+    color: "#8D6FCF",
     orden: 6,
   },
   {
@@ -138,7 +138,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Internacionales",
     slug: "internacionales",
     descripcion: "El mundo, Mercosur y agenda global",
-    color: "#334155",
+    color: "#DC51A0",
     orden: 7,
   },
   {
@@ -146,7 +146,7 @@ export const CATEGORIAS_OFICIALES: Categoria[] = [
     nombre: "Tecnología",
     slug: "tecnologia",
     descripcion: "Inteligencia Artificial, innovación, conectividad y ciencia",
-    color: "#0f766e",
+    color: "#00A8FF",
     orden: 8,
   },
 ];

@@ -4,27 +4,50 @@
 
 @layer base {
   body {
-    @apply bg-white text-slate-900 antialiased;
+    @apply bg-[#ECF0F5] text-black/75 antialiased;
+  }
+}
+
+@layer components {
+  .extra-card {
+    @apply bg-white rounded-[3px] shadow-[0_1px_3px_rgba(0,0,0,0.1)];
+  }
+
+  .extra-module-head {
+    @apply px-5 py-3.5 border-b border-black/10;
+  }
+
+  .extra-widget-title {
+    @apply bg-[#3E5062] text-white text-[13px] font-semibold uppercase tracking-[1.2px] px-5 py-3.5 rounded-t-[3px];
   }
 }
 
 .article-content p {
-  @apply mb-5 text-lg leading-relaxed text-slate-800;
+  @apply mb-5 text-[15px] leading-[1.8] text-black/65;
+}
+
+.article-content > p:first-of-type::first-letter {
+  float: left;
+  font-size: 40px;
+  line-height: 0.85;
+  font-weight: 700;
+  margin: 3px 9px 0 0;
+  color: #3E5062;
 }
 
 .article-content h2,
 .article-content h3 {
-  @apply mt-8 mb-3 font-serif text-2xl font-bold text-brand-900;
+  @apply mt-8 mb-3 font-sans text-xl font-bold uppercase tracking-[0.5px] text-black/80;
 }
 
 .article-content blockquote {
-  @apply my-6 border-l-4 border-brand-700 bg-brand-50/70 py-4 px-6 font-serif text-xl italic text-brand-950 rounded-r-lg;
+  @apply my-6 border-l-[5px] border-[#00A8FF] bg-[#F6F9FD] py-4 px-6 font-serif text-[16px] italic text-black/70 rounded-r-[3px];
 }
 
 .article-content ul {
-  @apply mb-5 list-disc pl-6 space-y-2 text-lg text-slate-800;
+  @apply mb-5 list-disc pl-6 space-y-2 text-[15px] leading-[1.7] text-black/65;
 }
 
 .article-content strong {
-  @apply font-semibold text-slate-950;
+  @apply font-semibold text-black/85;
 }

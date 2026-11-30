@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   AUTH_COOKIE_NAME,
   createSignedSessionToken,
-  isAuthenticatedRequest,
-  verifyCredentialsTimingSafe,
+  getAuthenticatedUser,
+  registerAdminUser,
+  verifyUserCredentials,
 } from "@/lib/auth";
 
 // Rate-Limiter en memoria contra ataques de fuerza bruta (máx 5 intentos fallidos por IP cada 15 min)
@@ -24,9 +25,9 @@ function getClientIp(req: NextRequest): string {
 }
 
 export async function GET() {
-  const authenticated = await isAuthenticatedRequest();
+  const user = await getAuthenticatedUser();
   return NextResponse.json(
-    { authenticated },
+    { authenticated: Boolean(user), user },
     {
       headers: {
         "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noai",
@@ -41,7 +42,11 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
 
   if (body.action === "logout") {
-    const res = NextResponse.json({ ok: true, authenticated: false });
+    const res = NextResponse.json({
+      ok: true,
+      authenticated: false,
+      user: null,
+    });
     res.cookies.delete(AUTH_COOKIE_NAME);
     return res;
   }
@@ -71,15 +76,59 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (body.action === "register") {
+    if (!body.acceptTerms) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: "Debes aceptar los términos y condiciones para continuar.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const created = registerAdminUser({
+      email: String(body.email || ""),
+      username: String(body.username || ""),
+      password: String(body.password || ""),
+    });
+
+    if (!created.ok || !created.user) {
+      return NextResponse.json(
+        { ok: false, message: created.message || "No se pudo crear la cuenta." },
+        { status: 400 }
+      );
+    }
+
+    failedAttempts.delete(ip);
+    const token = createSignedSessionToken(created.user.username);
+    const res = NextResponse.json({
+      ok: true,
+      authenticated: true,
+      user: created.user,
+    });
+
+    res.cookies.set(AUTH_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 12,
+    });
+
+    return res;
+  }
+
   const username = String(body.username || "").trim();
   const password = String(body.password || "");
+  const remember = Boolean(body.remember);
 
   // 3. Pequeña pausa aleatoria (150-300ms) para mitigar enumeración automatizada
   await new Promise((r) => setTimeout(r, 150 + Math.random() * 150));
 
-  const valid = verifyCredentialsTimingSafe(username, password);
+  const result = verifyUserCredentials(username, password);
 
-  if (!valid) {
+  if (!result.valid || !result.user) {
     const currentCount = (record?.count || 0) + 1;
     const lockedUntil =
       currentCount >= MAX_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0;
@@ -100,11 +149,13 @@ export async function POST(req: NextRequest) {
 
   // Login exitoso: limpiar contador de intentos y emitir Cookie HttpOnly firmada con HMAC-SHA256
   failedAttempts.delete(ip);
-  const token = createSignedSessionToken(username);
+  const ttlSeconds = remember ? 60 * 60 * 24 * 7 : 60 * 60 * 12;
+  const token = createSignedSessionToken(result.user.username, ttlSeconds * 1000);
 
   const res = NextResponse.json({
     ok: true,
     authenticated: true,
+    user: result.user,
   });
 
   res.cookies.set(AUTH_COOKIE_NAME, token, {
@@ -112,7 +163,7 @@ export async function POST(req: NextRequest) {
     sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 12, // 12 horas
+    maxAge: ttlSeconds,
   });
 
   return res;

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getNoticias } from "@/lib/db";
 import GremialFeedClient from "@/components/GremialFeedClient";
+import ExtraSidebar from "@/components/extra/ExtraSidebar";
+import { buildCategoryCounts } from "@/components/extra/helpers";
 import { ArrowLeft, Briefcase } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -17,40 +19,57 @@ export default async function GremialPage({
   searchParams: Promise<{ sub?: string }>;
 }) {
   const params = await searchParams;
-  const noticias = await getNoticias({
-    soloPublicadas: true,
-    categoria: "gremial",
-  });
+  const [noticias, allPublished] = await Promise.all([
+    getNoticias({ soloPublicadas: true, categoria: "gremial" }),
+    getNoticias({ soloPublicadas: true }),
+  ]);
+
+  const categoryCounts = buildCategoryCounts(allPublished);
 
   return (
-    <main className="max-w-7xl mx-auto px-4 py-8 space-y-8">
-      <div className="bg-white border-l-4 border-brand-700 rounded-r-xl p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-slate-200">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand-700 mb-1">
-            <Briefcase className="w-3.5 h-3.5" />
-            <span>Sección Sindical & Laboral</span>
+    <main className="w-[92%] max-w-[1280px] mx-auto py-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-9 space-y-6">
+          <div
+            className="extra-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            style={{ borderTop: "6px solid #54D0E2" }}
+          >
+            <div>
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[1px] text-[#54D0E2] mb-1">
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>Sección Sindical &amp; Laboral</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold uppercase tracking-[0.5px] text-black/85">
+                Gremial &amp; Trabajo
+              </h1>
+              <p className="text-[13.5px] text-black/55 mt-1">
+                Paritarias, conflictos sindicales y agenda de la CGT y ambas CTA
+                en Chaco (UPCP, ATE, ATECH, UTRE) y el país.
+              </p>
+            </div>
+
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#3E5062] hover:text-[#00A8FF] transition self-start shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Volver a Portada
+            </Link>
           </div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-black text-slate-900">
-            Gremial &amp; Trabajo
-          </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Paritarias, conflictos sindicales y agenda de la CGT y ambas CTA en
-            Chaco (UPCP, ATE, ATECH, UTRE) y el país.
-          </p>
+
+          <GremialFeedClient
+            noticias={noticias}
+            initialSub={params?.sub || "TODAS"}
+          />
         </div>
 
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 hover:underline self-start"
-        >
-          <ArrowLeft className="w-4 h-4" /> Volver a Portada
-        </Link>
+        <div className="lg:col-span-3">
+          <ExtraSidebar
+            recientes={allPublished.slice(0, 5)}
+            gremial={noticias.slice(0, 3)}
+            categoryCounts={categoryCounts}
+          />
+        </div>
       </div>
-
-      <GremialFeedClient
-        noticias={noticias}
-        initialSub={params?.sub || "TODAS"}
-      />
     </main>
   );
 }

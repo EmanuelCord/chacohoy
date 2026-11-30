@@ -28,3 +28,7 @@ mockup/Homepage.png
 
 # Configuración local de redes/webhooks (puede incluir tokens privados)
 web/data/meta-config.local.json
+web/data/admin-users.json
+
+# Paquetes ZIP de respaldo/migración local
+chacohoy-paquete-*.zip

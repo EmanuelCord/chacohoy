@@ -13,33 +13,30 @@ import {
   SubcategoriaGremial,
 } from "@/lib/types";
 import RichTextEditor from "@/components/RichTextEditor";
+import AdminAuthScreen, {
+  AuthenticatedAdminUser,
+} from "@/components/admin/AdminAuthScreen";
+import AdminCategoryGrid from "@/components/admin/AdminCategoryGrid";
+import AdminCategoryTable from "@/components/admin/AdminCategoryTable";
 import {
+  Bell,
   CheckCircle2,
   Copy,
   Download,
-  Edit3,
   ExternalLink,
-  Eye,
   Facebook,
-  FileText,
   Globe,
   Image as ImageIcon,
   Instagram,
-  KeyRound,
-  Layers,
   Loader2,
-  Lock,
-  LogOut,
-  MapPin,
+  Menu,
   Plus,
-  RefreshCw,
   Rss,
   Send,
+  Settings,
   Share2,
-  ShieldCheck,
   Sparkles,
   Trash2,
-  UserCheck,
   X,
 } from "lucide-react";
 
@@ -47,7 +44,7 @@ export default function AdminDashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-slate-100 flex items-center justify-center text-sm font-semibold text-brand-900">
+        <div className="min-h-screen bg-[#1A2B45] flex items-center justify-center text-sm font-semibold text-white">
           Cargando panel editorial ChacoHoy...
         </div>
       }
@@ -61,15 +58,17 @@ function AdminDashboardContent() {
   const searchParams = useSearchParams();
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [loginUser, setLoginUser] = useState("");
-  const [loginPass, setLoginPass] = useState("");
-  const [honeypot, setHoneypot] = useState("");
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [loggingIn, setLoggingIn] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthenticatedAdminUser>({
+    username: "director.chacohoy",
+    role: "Admin",
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
     "noticias" | "redactar" | "fuentes" | "ia" | "meta" | "logs"
   >("noticias");
+  const [selectedCategory, setSelectedCategory] =
+    useState<CategoriaSlug | null>(null);
 
   // Estado de Conexión Meta Business / Redes (Sin Tokens + API)
   const [metaToken, setMetaToken] = useState("");
@@ -180,6 +179,9 @@ function AdminDashboardContent() {
       .then((r) => r.json())
       .then((d) => {
         setAuthenticated(Boolean(d.authenticated));
+        if (d.user) {
+          setCurrentUser(d.user);
+        }
         setAuthChecked(true);
         if (d.authenticated) {
           loadAll();
@@ -188,33 +190,10 @@ function AdminDashboardContent() {
       .catch(() => setAuthChecked(true));
   }, []);
 
-  const handleSecureLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoggingIn(true);
-    setLoginError(null);
-    try {
-      const res = await fetch("/api/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: loginUser,
-          password: loginPass,
-          website_trap: honeypot,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.authenticated) {
-        setAuthenticated(true);
-        setLoginPass("");
-        loadAll();
-      } else {
-        setLoginError(data.message || "Credenciales inválidas.");
-      }
-    } catch {
-      setLoginError("Error de conexión con el servidor de seguridad.");
-    } finally {
-      setLoggingIn(false);
-    }
+  const handleAuthSuccess = (user: AuthenticatedAdminUser) => {
+    setCurrentUser(user);
+    setAuthenticated(true);
+    loadAll();
   };
 
   const handleLogout = async () => {
@@ -224,8 +203,7 @@ function AdminDashboardContent() {
       body: JSON.stringify({ action: "logout" }),
     });
     setAuthenticated(false);
-    setLoginUser("");
-    setLoginPass("");
+    setSelectedCategory(null);
   };
 
   useEffect(() => {
@@ -642,454 +620,245 @@ function AdminDashboardContent() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-brand-950 text-white flex items-center justify-center text-sm font-semibold">
-        Verificando firma criptográfica de sesión...
+      <div className="min-h-screen bg-[#1A2B45] text-white flex items-center justify-center text-sm font-semibold">
+        Verificando sesión editorial...
       </div>
     );
   }
 
   if (!authenticated) {
-    return (
-      <div className="min-h-screen bg-brand-950 flex flex-col justify-center items-center px-4 py-12">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-brand-800/40 overflow-hidden">
-          <div className="bg-brand-900 px-6 py-6 text-center border-b border-brand-800">
-            <div className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center mx-auto mb-3">
-              <ShieldCheck className="w-6 h-6 text-sky-400" />
-            </div>
-            <div className="font-serif text-2xl font-black tracking-tight text-white">
-              CHACO<span className="text-sky-400">HOY</span>
-            </div>
-            <p className="text-xs text-sky-200 font-semibold mt-1">
-              Bóveda Editorial Cifrada • Acceso Exclusivo
-            </p>
-          </div>
-
-          <form onSubmit={handleSecureLogin} className="p-6 sm:p-8 space-y-5">
-            {/* Campo Honeypot invisible contra bots y crawlers de IA */}
-            <div className="hidden" aria-hidden="true">
-              <label>
-                No completar este campo
-                <input
-                  type="text"
-                  tabIndex={-1}
-                  autoComplete="off"
-                  value={honeypot}
-                  onChange={(e) => setHoneypot(e.target.value)}
-                />
-              </label>
-            </div>
-
-            {loginError && (
-              <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl p-3.5">
-                {loginError}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">
-                Usuario Autorizado
-              </label>
-              <div className="relative">
-                <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={loginUser}
-                  onChange={(e) => setLoginUser(e.target.value)}
-                  placeholder="Usuario editorial"
-                  className="w-full border border-slate-300 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:ring-2 focus:ring-brand-700 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">
-                Contraseña Criptográfica
-              </label>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  placeholder="••••••••••••••••••••••••••"
-                  className="w-full border border-slate-300 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 font-mono focus:ring-2 focus:ring-brand-700 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loggingIn}
-              className="w-full bg-brand-800 hover:bg-brand-700 disabled:opacity-50 text-white font-bold text-sm py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-md"
-            >
-              {loggingIn ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Lock className="w-4 h-4" />
-              )}
-              <span>
-                {loggingIn
-                  ? "Verificando Firma SHA-256..."
-                  : "Ingresar a la Redacción"}
-              </span>
-            </button>
-
-            <div className="pt-3 border-t border-slate-100 text-center space-y-1">
-              <p className="text-[11px] text-slate-400">
-                Protegido con HMAC-SHA256 • Comparación en Tiempo Constante •
-                Bloqueo Anti-Fuerza Bruta (5 intentos) • Anti-AI Bot Shield
-              </p>
-              <Link
-                href="/"
-                className="inline-block text-xs font-semibold text-brand-800 hover:underline pt-1"
-              >
-                ← Volver al diario público
-              </Link>
-            </div>
-          </form>
-        </div>
-      </div>
-    );
+    return <AdminAuthScreen onSuccess={handleAuthSuccess} />;
   }
 
+  const userInitials = (currentUser.username || "CH")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const sidebarItems: Array<{
+    id: "noticias" | "redactar" | "fuentes" | "ia" | "meta" | "logs";
+    label: string;
+  }> = [
+    { id: "noticias", label: "Escritorio" },
+    { id: "redactar", label: "Redactar" },
+    { id: "fuentes", label: "Fuentes RSS" },
+    { id: "ia", label: "Laboratorio IA" },
+    { id: "meta", label: "Publicar en Redes" },
+    { id: "logs", label: "Actividad en Redes" },
+  ];
+
+  const handleSelectSidebarTab = (
+    id: "noticias" | "redactar" | "fuentes" | "ia" | "meta" | "logs"
+  ) => {
+    if (id === "noticias") {
+      setSelectedCategory(null);
+    }
+    if (id === "redactar" && !editingId) {
+      resetForm();
+    }
+    setActiveTab(id);
+    setSidebarOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col">
-      {/* Barra Superior de Administración */}
-      <div className="bg-brand-950 text-white border-b border-brand-800 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40">
-        <div className="flex items-center gap-4">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="font-serif text-2xl font-black tracking-tight text-white">
-              CHACO<span className="text-sky-400">HOY</span>
-            </span>
-            <span className="bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[11px] font-bold px-2 py-0.5 rounded">
-              CMS /ADMIN
-            </span>
-          </Link>
-        </div>
-
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            onClick={handleRunScraperNow}
-            disabled={scrapingNow}
-            className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition shadow-xs"
-          >
-            {scrapingNow ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {scrapingNow
-                ? "Extrayendo con IA..."
-                : "Extraer Noticias con IA Ahora"}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              resetForm();
-              setActiveTab("redactar");
-            }}
-            className="inline-flex items-center gap-1.5 bg-white text-brand-900 hover:bg-brand-50 text-xs font-bold px-3.5 py-2 rounded-lg transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nueva Noticia</span>
-          </button>
-
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 text-xs text-sky-200 hover:text-white px-2.5 py-1.5"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Ver Portal Público</span>
-          </Link>
-
-          <button
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1 bg-red-600/20 hover:bg-red-600/40 text-red-200 border border-red-500/30 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
-            title="Cerrar sesión cifrada"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Salir</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Notificación flotante */}
-      {statusMsg && (
-        <div className="bg-brand-800 text-white px-4 py-2.5 text-center text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow">
-          <CheckCircle2 className="w-4 h-4 text-sky-300 shrink-0" />
-          <span>{statusMsg}</span>
-        </div>
+    <div className="min-h-screen bg-[#F5F6FA] flex text-[#202224]">
+      {/* Overlay móvil */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+        />
       )}
 
-      <div className="max-w-7xl w-full mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
-        {/* Menú Lateral Estilo WordPress */}
-        <aside className="lg:col-span-3 space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-1">
-            <button
-              onClick={() => setActiveTab("noticias")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                activeTab === "noticias"
-                  ? "bg-brand-800 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <FileText className="w-4 h-4" /> Todas las Noticias
+      {/* Sidebar Izquierdo Fullness */}
+      <aside
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-[230px] shrink-0 bg-white border-r border-[#E8ECF2] flex flex-col justify-between transition-transform duration-200 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
+        <div>
+          {/* Logo CHACO HOY */}
+          <div className="px-6 pt-6 pb-5 flex flex-col items-center">
+            <Link href="/" className="block text-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/chacohoy-admin-logo.png"
+                alt="CHACO HOY"
+                className="h-7 w-auto mx-auto object-contain"
+              />
+              <span className="block text-[9px] font-semibold tracking-[1.2px] uppercase text-[#606060] mt-1">
+                PORTAL DE NOTICIAS
               </span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-black/15">
-                {noticias.length}
+            </Link>
+          </div>
+
+          {/* Menú principal */}
+          <nav className="mt-2 space-y-1.5">
+            {sidebarItems.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <div key={item.id} className="relative flex items-center pr-4">
+                  {isActive && (
+                    <span className="w-1 h-9 rounded-r-full bg-[#3E56B5] absolute left-0" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSidebarTab(item.id)}
+                    className={`ml-4 w-full text-left px-5 py-2.5 rounded-[6px] text-[13px] font-medium transition ${
+                      isActive
+                        ? "bg-[#3E56B5] text-white font-semibold shadow-xs"
+                        : "text-[#202224] hover:bg-[#F5F6FA]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Pie del Sidebar: Configuración + Salir */}
+        <div className="border-t border-[#E8ECF2] py-4 px-4 space-y-1">
+          <button
+            type="button"
+            onClick={() => handleSelectSidebarTab("meta")}
+            className="w-full text-left px-5 py-2.5 rounded-[6px] text-[13px] font-medium text-[#202224] hover:bg-[#F5F6FA] transition"
+          >
+            Configuración
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full text-left px-5 py-2.5 rounded-[6px] text-[13px] font-medium text-[#202224] hover:bg-red-50 hover:text-red-600 transition"
+          >
+            Salir
+          </button>
+        </div>
+      </aside>
+
+      {/* Contenedor Derecho */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Header Superior Blanco Fullness */}
+        <header className="h-[70px] bg-white border-b border-[#E8ECF2] px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Abrir menú"
+              className="lg:hidden p-2 rounded-[6px] border border-[#E8ECF2] text-[#202224] hover:bg-[#F5F6FA]"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRunScraperNow}
+              disabled={scrapingNow}
+              className="inline-flex items-center gap-1.5 bg-[#3E56B5] hover:bg-[#32479A] disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-[6px] transition"
+            >
+              {scrapingNow ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {scrapingNow ? "Extrayendo..." : "Extraer con IA"}
               </span>
             </button>
 
             <button
+              type="button"
               onClick={() => {
-                if (!editingId) resetForm();
+                resetForm();
                 setActiveTab("redactar");
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                activeTab === "redactar"
-                  ? "bg-brand-800 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
+              className="inline-flex items-center gap-1 bg-[#EFF3F8] hover:bg-[#E2E8F0] text-[#202224] text-xs font-semibold px-3 py-2 rounded-[6px] transition"
             >
-              <span className="inline-flex items-center gap-2.5">
-                <Edit3 className="w-4 h-4" /> Redactar / Editor
-              </span>
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Nueva Noticia</span>
             </button>
 
-            <button
-              onClick={() => setActiveTab("fuentes")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                activeTab === "fuentes"
-                  ? "bg-brand-800 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#606060] hover:text-[#3E56B5] px-2 py-1.5 transition"
             >
-              <span className="inline-flex items-center gap-2.5">
-                <Rss className="w-4 h-4" /> Gestor de Fuentes
-              </span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-black/15">
-                {fuentes.length}
-              </span>
-            </button>
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Ver Portal</span>
+            </Link>
+          </div>
+
+          {/* Perfil Usuario + Iconos Derecha */}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-[#D5E1FF] text-[#3E56B5] font-bold text-xs flex items-center justify-center shrink-0">
+                {userInitials}
+              </div>
+              <div className="hidden sm:block leading-tight">
+                <span className="block text-[13px] font-bold text-[#202224]">
+                  {currentUser.username}
+                </span>
+                <span className="block text-[11px] text-[#606060]">
+                  {currentUser.role || "Admin"}
+                </span>
+              </div>
+            </div>
 
             <button
-              onClick={() => setActiveTab("ia")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                activeTab === "ia"
-                  ? "bg-brand-800 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <Sparkles className="w-4 h-4" /> Laboratorio IA Chaco
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("meta")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                activeTab === "meta"
-                  ? "bg-brand-800 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <Instagram className="w-4 h-4 text-pink-600" /> Publicar en Redes (IG/FB)
-              </span>
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  metaWebhookUrl || metaToken ? "bg-emerald-500" : "bg-amber-400"
-                }`}
-              />
-            </button>
-
-            <button
+              type="button"
               onClick={() => setActiveTab("logs")}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                activeTab === "logs"
-                  ? "bg-brand-800 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
+              title="Actividad reciente"
+              className="w-8 h-8 rounded-full border border-[#E8ECF2] hover:bg-[#F5F6FA] text-[#606060] flex items-center justify-center transition relative"
             >
-              <span className="inline-flex items-center gap-2.5">
-                <Layers className="w-4 h-4" /> Actividad & Redes
-              </span>
+              <Bell className="w-4 h-4" />
+              {borradoresCount > 0 && (
+                <span className="w-2 h-2 rounded-full bg-[#3E56B5] absolute top-1.5 right-1.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("meta")}
+              title="Configuración de redes"
+              className="w-8 h-8 rounded-full border border-[#E8ECF2] hover:bg-[#F5F6FA] text-[#606060] flex items-center justify-center transition"
+            >
+              <Settings className="w-4 h-4" />
             </button>
           </div>
+        </header>
 
-          {/* Tarjeta de Métricas Rápidas */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Estado Editorial
-            </h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                <div className="text-2xl font-black text-emerald-800">
-                  {publicadasCount}
-                </div>
-                <div className="text-xs font-semibold text-emerald-700">
-                  Publicadas
-                </div>
-              </div>
-              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                <div className="text-2xl font-black text-amber-800">
-                  {borradoresCount}
-                </div>
-                <div className="text-xs font-semibold text-amber-700">
-                  En Borrador
-                </div>
-              </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Las noticias extraídas por la IA ingresan como{" "}
-              <strong>Borrador</strong> por defecto hasta que las apruebes con
-              un clic.
-            </p>
+        {/* Notificación flotante */}
+        {statusMsg && (
+          <div className="bg-[#2D3E55] text-white px-4 py-2.5 text-center text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow">
+            <CheckCircle2 className="w-4 h-4 text-[#00B69B] shrink-0" />
+            <span>{statusMsg}</span>
           </div>
-        </aside>
+        )}
 
-        {/* Área Principal del Dashboard */}
-        <section className="lg:col-span-9 space-y-6">
-          {/* PESTAÑA 1: LISTADO DE NOTICIAS Y BORRADORES */}
-          {activeTab === "noticias" && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-xl font-bold text-slate-900">
-                    Gestión de Noticias y Borradores IA
-                  </h1>
-                  <p className="text-xs text-slate-500">
-                    Aprueba borradores, edita titulares o genera placas 4:5 para
-                    Instagram y Facebook con un clic.
-                  </p>
-                </div>
-                <button
-                  onClick={loadAll}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-brand-800 border border-slate-200 px-3 py-1.5 rounded-lg"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Actualizar
-                </button>
-              </div>
-
-              {loading ? (
-                <div className="p-12 text-center text-sm text-slate-500">
-                  Cargando noticias...
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-200">
-                  {noticias.map((n) => (
-                    <div
-                      key={n.id}
-                      className="p-4 sm:p-5 hover:bg-slate-50 transition flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-                    >
-                      <div className="flex items-start gap-3.5">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={n.imagen_url}
-                          alt={n.titulo}
-                          className="w-20 h-16 object-cover rounded-lg shrink-0 bg-slate-200"
-                        />
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                                n.estado === "publicado"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-amber-100 text-amber-800"
-                              }`}
-                            >
-                              {n.estado}
-                            </span>
-                            <span className="bg-brand-100 text-brand-900 text-[10px] font-bold uppercase px-2 py-0.5 rounded">
-                              {n.categoria_slug}
-                            </span>
-                            <span className="text-xs text-slate-500 inline-flex items-center gap-0.5">
-                              <MapPin className="w-3 h-3 text-sky-600" />
-                              {n.localidad}
-                            </span>
-                            {n.es_ia && (
-                              <span className="bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold px-1.5 py-0.5 rounded">
-                                IA
-                              </span>
-                            )}
-                          </div>
-
-                          <h3 className="font-serif font-bold text-slate-900 text-base leading-snug">
-                            {n.titulo}
-                          </h3>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0">
-                        <button
-                          onClick={() => handleQuickPublish(n)}
-                          className={`text-xs font-bold px-3 py-1.5 rounded-lg transition ${
-                            n.estado === "borrador"
-                              ? "bg-emerald-600 hover:bg-emerald-500 text-white"
-                              : "bg-slate-200 hover:bg-slate-300 text-slate-700"
-                          }`}
-                        >
-                          {n.estado === "borrador"
-                            ? "Aprobar y Publicar"
-                            : "Pasar a Borrador"}
-                        </button>
-
-                        <button
-                          onClick={() => startEdit(n)}
-                          className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100"
-                          title="Editar en editor enriquecido"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-
-                        <a
-                          href={`/api/og/instagram-png?id=${n.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-2 rounded-lg border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100"
-                          title="Ver Placa Instagram 4:5 (PNG 1080x1350)"
-                        >
-                          <Instagram className="w-4 h-4" />
-                        </a>
-
-                        <button
-                          onClick={() => openSocialModal(n)}
-                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold"
-                          title="Publicar Fácil en Facebook e Instagram"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span className="hidden md:inline">IG/FB</span>
-                        </button>
-
-                        <Link
-                          href={`/noticia/${n.slug}`}
-                          className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
-                          title="Ver nota en el portal"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </Link>
-
-                        <button
-                          onClick={() => handleDeleteNoticia(n.id)}
-                          className="p-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
-                          title="Eliminar noticia"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+        {/* Área Principal (#F5F6FA) */}
+        <main className="flex-1 p-5 sm:p-8 space-y-6">
+          {/* PESTAÑA 1: ESCRITORIO (GRID 8 CATEGORÍAS / VER MÁS TABLA) */}
+          {activeTab === "noticias" &&
+            (selectedCategory ? (
+              <AdminCategoryTable
+                categorySlug={selectedCategory}
+                noticias={noticias}
+                onBack={() => setSelectedCategory(null)}
+                onQuickPublish={handleQuickPublish}
+                onEdit={startEdit}
+                onOpenSocial={openSocialModal}
+                onDelete={handleDeleteNoticia}
+              />
+            ) : (
+              <AdminCategoryGrid
+                noticias={noticias}
+                loading={loading}
+                onSelectCategory={(slug) => setSelectedCategory(slug)}
+                onQuickPublish={handleQuickPublish}
+                onEdit={startEdit}
+                onOpenSocial={openSocialModal}
+                onDelete={handleDeleteNoticia}
+              />
+            ))}
 
           {/* PESTAÑA 2: REDACTAR / EDITOR ESTILO WORDPRESS + PLACA IG EN VIVO */}
           {activeTab === "redactar" && (
@@ -2123,7 +1892,7 @@ function AdminDashboardContent() {
               </div>
             </div>
           )}
-        </section>
+        </main>
       </div>
 
       {/* MODAL "PUBLICAR FÁCIL EN INSTAGRAM Y FACEBOOK" EN 1 CLIC */}

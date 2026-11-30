@@ -2,18 +2,30 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Noticia } from "@/lib/types";
-import { Facebook, Instagram, Mail, Twitter } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { CATEGORIAS_OFICIALES, Noticia } from "@/lib/types";
+import {
+  formatShortDate,
+  getArticleHref,
+  getCategoryHref,
+  getCategoryMeta,
+} from "@/components/extra/helpers";
+import { ChevronUp, Facebook, Instagram, Mail, Rss } from "lucide-react";
 
 export default function Footer({
   populares = [],
-  internacionales = [],
+  recientes = [],
 }: {
   populares?: Noticia[];
-  internacionales?: Noticia[];
+  recientes?: Noticia[];
 }) {
+  const pathname = usePathname();
   const [email, setEmail] = useState("");
   const [subscribed, setSubscribed] = useState(false);
+
+  if (pathname?.startsWith("/admin")) {
+    return null;
+  }
 
   const handleSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,252 +34,205 @@ export default function Footer({
     setEmail("");
   };
 
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
-    <footer className="bg-[#1e1e1e] text-slate-300 mt-16">
-      <div className="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
-        {/* Columna 1: Categorías y Páginas Legales (3 subcolumnas como el mockup) */}
-        <div className="md:col-span-5">
-          <h3 className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-4">
-            Categorías
+    <footer className="bg-[#232323] text-white/60 mt-12">
+      {/* 3-Column Widget Area */}
+      <div className="w-[92%] max-w-[1280px] mx-auto py-12 grid grid-cols-1 md:grid-cols-3 gap-10">
+        {/* Columna 1: Secciones, Legales & Newsletter */}
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-[1.2px] text-white/60 mb-5">
+            Secciones
           </h3>
-          <div className="grid grid-cols-3 gap-4 text-xs">
-            <ul className="space-y-2.5 text-slate-300">
-              <li>
-                <Link href="/categoria/locales" className="hover:text-white transition">
-                  Locales
-                </Link>
-              </li>
-              <li>
-                <Link href="/categoria/interior" className="hover:text-white transition">
-                  Interior
-                </Link>
-              </li>
-              <li>
-                <Link href="/categoria/nacionales" className="hover:text-white transition">
-                  Nacionales
-                </Link>
-              </li>
-              <li>
-                <Link href="/categoria/internacionales" className="hover:text-white transition">
-                  Internacionales
-                </Link>
-              </li>
-              <li>
-                <Link href="/categoria/politica" className="hover:text-white transition">
-                  Política
-                </Link>
-              </li>
-            </ul>
-
-            <ul className="space-y-2.5 text-slate-300">
-              <li>
-                <Link href="/gremial" className="hover:text-white transition">
-                  Gremial
-                </Link>
-              </li>
-              <li>
-                <Link href="/gremial?sub=CGT" className="hover:text-white transition">
-                  Sindicatos
-                </Link>
-              </li>
-              <li>
-                <Link href="/categoria/economia" className="hover:text-white transition">
-                  Economía
-                </Link>
-              </li>
-              <li>
-                <Link href="/categoria/tecnologia" className="hover:text-white transition">
-                  Tecnología
-                </Link>
-              </li>
-              <li>
-                <Link href="/" className="hover:text-white transition">
-                  Portada
-                </Link>
-              </li>
-            </ul>
-
-            <ul className="space-y-2.5 text-slate-300">
-              <li>
-                <Link
-                  href="/politica-de-privacidad"
-                  className="hover:text-white transition"
-                >
-                  Política de Privacidad
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/condiciones-del-servicio"
-                  className="hover:text-white transition"
-                >
-                  Condiciones del Servicio
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/eliminacion-de-datos"
-                  className="hover:text-white transition"
-                >
-                  Eliminación de Datos
-                </Link>
-              </li>
-              <li>
-                <a
-                  href="mailto:contacto@chacohoy.com.ar"
-                  className="hover:text-white transition"
-                >
-                  Contacto
-                </a>
-              </li>
-            </ul>
-          </div>
-        </div>
-
-        {/* Columna 2: Mosaico Internacionales */}
-        <div className="md:col-span-3">
-          <h3 className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-4">
-            Internacionales
-          </h3>
-          <div className="grid grid-cols-3 gap-1.5">
-            {internacionales.slice(0, 6).map((item) => (
+          <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[13px] mb-6">
+            {CATEGORIAS_OFICIALES.map((cat) => (
               <Link
-                key={item.id}
-                href={`/noticia/${item.slug}`}
-                className="block aspect-[4/3] bg-slate-800 overflow-hidden rounded-xs hover:opacity-80 transition"
-                title={item.titulo}
+                key={cat.slug}
+                href={getCategoryHref(cat.slug)}
+                className="text-white/80 hover:text-white transition inline-flex items-center gap-2"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={item.imagen_url}
-                  alt={item.titulo}
-                  className="w-full h-full object-cover"
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: cat.color }}
                 />
+                {cat.nombre}
               </Link>
             ))}
           </div>
+
+          <div className="pt-5 border-t border-white/10 space-y-3">
+            <h4 className="text-[11px] font-bold uppercase tracking-[1.2px] text-white/50">
+              Boletín Diario
+            </h4>
+            <form onSubmit={handleSubscribe} className="flex">
+              <div className="relative flex-1">
+                <Mail className="w-3.5 h-3.5 text-white/40 absolute left-3 top-2.5" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Tu email..."
+                  className="w-full bg-white/10 rounded-l-[3px] pl-8 pr-3 py-2 text-xs text-white placeholder-white/45 focus:outline-none focus:bg-white/15"
+                />
+              </div>
+              <button
+                type="submit"
+                className="bg-[#00A8FF] hover:bg-[#54D0E2] text-white text-[11px] font-bold uppercase tracking-wider px-4 py-2 rounded-r-[3px] transition shrink-0"
+              >
+                {subscribed ? "¡Listo!" : "Suscribir"}
+              </button>
+            </form>
+          </div>
         </div>
 
-        {/* Columna 3: Populares */}
-        <div className="md:col-span-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-4">
-            Populares
+        {/* Columna 2: Más Leídas */}
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-[1.2px] text-white/60 mb-5">
+            Más Leídas
           </h3>
-          <ul className="space-y-3 text-xs">
-            {populares.slice(0, 3).map((item) => (
-              <li key={item.id}>
-                <span className="block text-[10px] text-slate-400 uppercase font-semibold">
-                  {item.categoria_slug}
-                </span>
-                <Link
-                  href={
-                    item.categoria_slug === "gremial"
-                      ? `/gremial/${item.slug}`
-                      : `/noticia/${item.slug}`
-                  }
-                  className="text-white font-semibold hover:text-sky-300 transition line-clamp-2"
-                >
-                  {item.titulo}
-                </Link>
-              </li>
-            ))}
+          <ul className="divide-y divide-white/10">
+            {populares.slice(0, 4).map((item) => {
+              const cat = getCategoryMeta(item.categoria_slug);
+              return (
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                  <Link
+                    href={getArticleHref(item)}
+                    className="group flex items-start gap-3.5"
+                  >
+                    <div className="w-14 h-14 shrink-0 rounded-[2px] overflow-hidden bg-white/5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.imagen_url}
+                        alt={item.titulo}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-[13px] font-semibold text-white group-hover:text-[#54D0E2] transition leading-snug line-clamp-2">
+                        {item.titulo}
+                      </h4>
+                      <span className="block text-[11px] text-white/50 mt-1">
+                        {formatShortDate(item.published_at)} | {cat.nombre}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </div>
 
-        {/* Columna 4: Redes Sociales */}
-        <div className="md:col-span-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-4">
-            Seguinos
+        {/* Columna 3: Últimas Noticias */}
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-[1.2px] text-white/60 mb-5">
+            Últimas Noticias
           </h3>
-          <div className="flex items-center gap-3 text-white">
-            <a
-              href="https://www.facebook.com"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Facebook Chaco Hoy"
-              className="p-2 rounded bg-white/10 hover:bg-brand-700 transition"
-            >
-              <Facebook className="w-4 h-4" />
-            </a>
-            <a
-              href="https://x.com"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Twitter Chaco Hoy"
-              className="p-2 rounded bg-white/10 hover:bg-brand-700 transition"
-            >
-              <Twitter className="w-4 h-4" />
-            </a>
-            <a
-              href="https://www.instagram.com/chacohoy.ar"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Instagram Chaco Hoy"
-              className="p-2 rounded bg-white/10 hover:bg-magenta-500 transition"
-            >
-              <Instagram className="w-4 h-4" />
-            </a>
-          </div>
-          <div className="mt-5 flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo-app.png"
-              alt="Chaco Hoy App"
-              className="w-10 h-10 rounded-lg"
-            />
-            <div className="text-[11px] text-slate-400 leading-tight">
-              <strong className="text-white block">Chaco Hoy</strong>
-              Resistencia, Chaco
-            </div>
-          </div>
+          <ul className="divide-y divide-white/10">
+            {recientes.slice(0, 4).map((item) => {
+              const cat = getCategoryMeta(item.categoria_slug);
+              return (
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                  <Link
+                    href={getArticleHref(item)}
+                    className="group flex items-start gap-3.5"
+                  >
+                    <div className="w-14 h-14 shrink-0 rounded-[2px] overflow-hidden bg-white/5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.imagen_url}
+                        alt={item.titulo}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-[13px] font-semibold text-white group-hover:text-[#54D0E2] transition leading-snug line-clamp-2">
+                        {item.titulo}
+                      </h4>
+                      <span className="block text-[11px] text-white/50 mt-1">
+                        {formatShortDate(item.published_at)} | {cat.nombre}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       </div>
 
-      {/* Barra inferior de Newsletter y Copyright */}
-      <div className="border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-4 py-6 flex flex-col md:flex-row items-center justify-between gap-4">
-          <p className="text-xs text-slate-400">
-            Suscribite al resumen diario para recibir las últimas noticias del Chaco y el país.
-          </p>
+      {/* Bottom Copyright Bar (rgba(0,0,0,0.3)) */}
+      <div className="bg-black/30 py-4 text-xs">
+        <div className="w-[92%] max-w-[1280px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-white/50 text-center sm:text-left">
+            © {new Date().getFullYear()}{" "}
+            <strong className="text-white font-semibold">
+              Chaco Hoy Noticias
+            </strong>{" "}
+            • Resistencia, Chaco, Argentina
+          </div>
 
-          <form
-            onSubmit={handleSubscribe}
-            className="flex w-full md:w-auto max-w-md"
-          >
-            <div className="relative flex-1">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Ingresa tu email"
-                className="w-full md:w-64 bg-white/5 border border-white/15 rounded-l px-9 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand-500"
-              />
-            </div>
-            <button
-              type="submit"
-              className="bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider px-5 py-2 rounded-r transition"
+          <div className="flex flex-wrap items-center justify-center gap-4 text-white/60">
+            <Link
+              href="/politica-de-privacidad"
+              className="hover:text-white transition"
             >
-              {subscribed ? "¡Listo!" : "Suscribirse"}
-            </button>
-          </form>
-        </div>
-
-        <div className="max-w-7xl mx-auto px-4 pb-5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>
-            Copyright © {new Date().getFullYear()} Chaco Hoy Noticias • Resistencia, Chaco, Argentina
-          </span>
-          <div className="flex items-center gap-4">
-            <Link href="/politica-de-privacidad" className="hover:text-slate-300">
               Privacidad
             </Link>
-            <Link href="/condiciones-del-servicio" className="hover:text-slate-300">
+            <Link
+              href="/condiciones-del-servicio"
+              className="hover:text-white transition"
+            >
               Términos
             </Link>
-            <Link href="/eliminacion-de-datos" className="hover:text-slate-300">
+            <Link
+              href="/eliminacion-de-datos"
+              className="hover:text-white transition"
+            >
               Eliminación de Datos
             </Link>
+            <a href="/api/rss" className="hover:text-white transition">
+              RSS
+            </a>
+
+            <div className="flex items-center gap-2 pl-2 border-l border-white/10">
+              <a
+                href="https://www.facebook.com"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Facebook"
+                className="text-white/60 hover:text-white transition"
+              >
+                <Facebook className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://www.instagram.com/chacohoy.ar"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Instagram"
+                className="text-white/60 hover:text-white transition"
+              >
+                <Instagram className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="/api/rss"
+                aria-label="Feed RSS"
+                className="text-white/60 hover:text-white transition"
+              >
+                <Rss className="w-3.5 h-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={scrollToTop}
+                aria-label="Volver arriba"
+                className="ml-1 w-6 h-6 rounded-[2px] bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
