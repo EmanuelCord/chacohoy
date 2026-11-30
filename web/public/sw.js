@@ -1,5 +1,5 @@
-const CACHE_NAME = "chacohoy-pwa-v1";
-const OFFLINE_URLS = ["/", "/icon.svg"];
+const CACHE_NAME = "chacohoy-pwa-v2";
+const OFFLINE_URLS = ["/", "/pwa-192x192.png", "/pwa-512x512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -24,6 +24,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin")) {
     return;
   }
@@ -37,6 +38,8 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((res) => res || caches.match("/")))
+      .catch(() =>
+        caches.match(event.request).then((res) => res || caches.match("/"))
+      )
   );
 });

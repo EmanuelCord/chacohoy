@@ -33,6 +33,9 @@ export default function Header({ trending = [] }: { trending?: Noticia[] }) {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
+    if (window.matchMedia("(display-mode: standalone)").matches) {
+      setInstalled(true);
+    }
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
@@ -40,14 +43,20 @@ export default function Header({ trending = [] }: { trending?: Noticia[] }) {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
+    const onInstalled = () => {
+      setInstalled(true);
+      setDeferredPrompt(null);
+    };
     const onScroll = () => {
       setScrolled(window.scrollY > 40);
     };
     window.addEventListener("beforeinstallprompt", handler);
+    window.addEventListener("appinstalled", onInstalled);
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => {
       window.removeEventListener("beforeinstallprompt", handler);
+      window.removeEventListener("appinstalled", onInstalled);
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
