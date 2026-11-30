@@ -474,7 +474,7 @@ function isStrictLocalChacoArticle(n: Noticia): boolean {
 
   const textLower = `${n.titulo || ""} ${n.bajada || ""}`.toLowerCase();
   const mentionsResistenciaOrChaco =
-    textLower.includes("resistencia") ||
+    /\bresistencia\b/i.test(textLower) ||
     textLower.includes("barranqueras") ||
     textLower.includes("fontana") ||
     textLower.includes("puerto vilelas") ||

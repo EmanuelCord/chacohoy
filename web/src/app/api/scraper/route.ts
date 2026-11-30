@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
 
     const textLower = `${prev.titulo} ${prev.bajada}`.toLowerCase();
     const mentionsChacoLocal =
-      textLower.includes("resistencia") ||
+      /\bresistencia\b/i.test(textLower) ||
       textLower.includes("barranqueras") ||
       textLower.includes("fontana") ||
       textLower.includes("puerto vilelas") ||
@@ -157,12 +157,8 @@ export async function POST(req: NextRequest) {
       ? [...prev.categorias_extra]
       : [];
 
-    // Corregir falso positivo de San Martín (Buenos Aires) en Interior
-    if (
-      prev.localidad === "San Martín" &&
-      (textLower.includes("bonaerense") || textLower.includes("kicillof")) &&
-      !textLower.includes("chaco")
-    ) {
+    // Corregir falso positivo de San Martín fuera del Chaco (Buenos Aires, Jujuy, etc.)
+    if (prev.localidad === "San Martín" && !textLower.includes("chaco")) {
       nextLoc = "Argentina";
       nextExtras = nextExtras.filter((c) => c !== "interior");
       if (nextCat === "interior") nextCat = "politica";

@@ -776,21 +776,25 @@ export function clasificarGeografiaChaco(
     };
   }
 
-  const isBuenosAiresContext =
+  const isAmbiguousOutsideChaco =
+    !lower.includes("chaco") &&
     (lower.includes("bonaerense") ||
       lower.includes("buenos aires") ||
       lower.includes("kicillof") ||
-      lower.includes("conurbano")) &&
-    !lower.includes("chaco");
+      lower.includes("conurbano") ||
+      lower.includes("jujuy") ||
+      lower.includes("mendoza") ||
+      lower.includes("tucumán") ||
+      lower.includes("salta"));
 
   for (const loc of interiorExtra) {
     if (
-      isBuenosAiresContext &&
-      (loc === "San Martín" || loc === "General José de San Martín")
+      (loc === "San Martín" || loc === "General José de San Martín") &&
+      (isAmbiguousOutsideChaco || (!lower.includes("chaco") && loc === "San Martín"))
     ) {
       continue;
     }
-    if (lower.includes(loc.toLowerCase())) {
+    if (new RegExp(`\\b${loc.toLowerCase()}\\b`, "i").test(lower)) {
       categoriaFinal =
         categoriaDefecto === "politica" ? "politica" : "interior";
       localidadFinal = loc;
@@ -807,7 +811,7 @@ export function clasificarGeografiaChaco(
   }
 
   for (const loc of LOCALIDADES_GRAN_RESISTENCIA) {
-    if (lower.includes(loc.toLowerCase())) {
+    if (new RegExp(`\\b${loc.toLowerCase()}\\b`, "i").test(lower)) {
       categoriaFinal =
         categoriaDefecto === "politica" ? "politica" : "locales";
       localidadFinal = loc;
