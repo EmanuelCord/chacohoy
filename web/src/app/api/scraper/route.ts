@@ -70,22 +70,34 @@ export async function POST(req: NextRequest) {
       "locales"
     );
 
+    let extractedSourceName: string | undefined;
+    if (articleUrl) {
+      try {
+        extractedSourceName = new URL(articleUrl).hostname.replace(/^www\./i, "");
+      } catch {
+        extractedSourceName = undefined;
+      }
+    }
+
     const built = await buildComprehensiveArticle({
       titulo: titleBase,
       categoria: geo.categoria,
       localidad: geo.localidad,
       existingParagraphs,
+      fuenteNombre: extractedSourceName,
+      fuenteUrl: articleUrl || undefined,
+      timeoutMs: 20000,
     });
 
     await addLog({
       tipo: "ia_gemini",
       estado: "exito",
-      mensaje: `Noticia redactada en formato extenso y clasificada en '${geo.categoria}' (${geo.localidad}).`,
+      mensaje: `Noticia redactada con periodismo-skill y clasificada en '${geo.categoria}' (${geo.localidad}).`,
     });
 
     return NextResponse.json({
       resultado: {
-        titulo_reescrito: titleBase,
+        titulo_reescrito: built.titulo,
         volanta: built.volanta,
         bajada: built.bajada,
         desarrollo_html: built.contenido_html,
@@ -244,7 +256,11 @@ export async function POST(req: NextRequest) {
     for (const sourceUrl of urlsList) {
       const is24Chaco = sourceUrl.includes("24chaco.com/feed");
       let cards: ListedNewsCard[] = [];
-      const maxPerUrl = is24Chaco ? 20 : 3;
+      const maxPerUrl = is24Chaco
+        ? process.env.GEMINI_API_KEY
+          ? 6
+          : 20
+        : 3;
 
       if (is24Chaco) {
         cards = await scrape24ChacoFeedListing(sourceUrl, 20);
@@ -349,6 +365,8 @@ export async function POST(req: NextRequest) {
           categoria: geo.categoria,
           localidad: geo.localidad,
           existingParagraphs,
+          fuenteNombre: fuente.nombre,
+          fuenteUrl: card.link,
         });
 
         const parsedPubDate =
@@ -357,7 +375,7 @@ export async function POST(req: NextRequest) {
             : undefined;
 
         const guardada = await saveNoticia({
-          titulo: tituloFinal,
+          titulo: built.titulo,
           volanta: built.volanta,
           bajada: built.bajada,
           contenido_html: built.contenido_html,
@@ -366,11 +384,11 @@ export async function POST(req: NextRequest) {
           categorias_extra: geo.categorias_extra,
           subcategoria_gremial:
             geo.categoria === "gremial"
-              ? detectGremialSubcategory(`${tituloFinal} ${built.bajada}`)
+              ? detectGremialSubcategory(`${built.titulo} ${built.bajada}`)
               : undefined,
           tags:
             geo.categoria === "gremial"
-              ? extractGremialTags(`${tituloFinal} ${built.bajada}`)
+              ? extractGremialTags(`${built.titulo} ${built.bajada}`)
               : undefined,
           imagen_url: toProxiedImageUrl(imgFinal),
           imagen_caption: `${built.volanta} — ChacoHoy`,
@@ -381,6 +399,7 @@ export async function POST(req: NextRequest) {
               : "borrador",
           destacada: addedFromThisUrl === 0 && nuevas < 3,
           es_ia: true,
+          fuente_nombre: fuente.nombre,
           fuente_url: card.link,
           published_at: parsedPubDate,
         });

@@ -49,8 +49,18 @@ def slugify(text: str) -> str:
 def clasificar_Con_gemini(titulo: str, resumen: str, categoria_defecto: str = "locales") -> dict:
     """Envía el artículo a Gemini 2.5 Flash con línea editorial y regla geográfica estricta del Chaco."""
     prompt = f"""
-    Analiza la siguiente noticia para el portal Chaco Hoy (Provincia del Chaco, Argentina).
-    LÍNEA EDITORIAL:
+    Analiza y redacta la siguiente noticia para el portal Chaco Hoy (Provincia del Chaco, Argentina) aplicando estrictamente periodismo-skill:
+    CRITERIOS DE REDACCIÓN (periodismo-skill):
+    - Tono formal, objetivo, analítico y respetuoso, adaptado a medios de comunicación profesionales.
+    - Estructura de pirámide invertida (lo más importante primero: qué, quién, cuándo, dónde, por qué y cómo).
+    - Claridad y concisión: evita redundancias, muletillas y lenguaje publicitario o sensacionalista.
+    - Atribución explícita: toda afirmación basada en datos externos, declaraciones o informes debe atribuirse explícitamente a su fuente original ("según el informe publicado por...", "de acuerdo con declaraciones de...").
+    - Citas textuales y entrecomillado: palabras exactas de personas o documentos oficiales rigurosamente entrecomilladas y acreditadas.
+    - Síntesis y reelaboración analítica 100% original: no recurras al reemplazo mecánico de sinónimos ni copies literalmente; sintetiza conceptos y aporta contexto analítico propio.
+    - Transparencia en datos: verifica cifras, estadísticas y fechas citando la entidad responsable.
+    - Sin sugerencias ni comentarios meta: entrega la respuesta limpia lista para publicar.
+
+    LÍNEA EDITORIAL Y CLASIFICACIÓN:
     - Descarta cualquier noticia cuyo protagonista sea Leandro Zdero.
     - Prioriza noticias sobre Axel Kicillof, Peronismo, Socialismo, Patria Soberana, gremios (CGT, CTA, UPCP, ATE, ATECH, UTRE) y paritarias.
     - Si menciona Resistencia, Barranqueras, Fontana o Puerto Vilelas, asigna categoria "locales".
@@ -60,10 +70,10 @@ def clasificar_Con_gemini(titulo: str, resumen: str, categoria_defecto: str = "l
 
     Devuelve SOLO un JSON válido con:
     {{
-      "titulo_reescrito": "Titular periodístico atractivo y original",
+      "titulo_reescrito": "Titular periodístico formal, informativo y original",
       "volanta": "ANTETÍTULO BREVE",
-      "bajada": "Resumen periodístico de 2 líneas",
-      "desarrollo_html": "<p>Primer párrafo...</p><p>Segundo párrafo...</p><p>Tercer párrafo...</p>",
+      "bajada": "Resumen periodístico informativo de 2 líneas",
+      "desarrollo_html": "<p>Primer párrafo (pirámide invertida)...</p><p>Segundo párrafo...</p><h3>Subtítulo analítico</h3><p>Tercer párrafo...</p>",
       "categoria": "{categoria_defecto}",
       "localidad": "Nombre de la ciudad"
     }}

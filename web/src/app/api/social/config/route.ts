@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { addLog, getMetaConfig, getNoticias, saveMetaConfig } from "@/lib/db";
 import { isAuthenticatedRequest } from "@/lib/auth";
+import { generateSocialCopyWithAI } from "@/lib/editorial-skills";
 
 export const dynamic = "force-dynamic";
 
@@ -100,13 +101,17 @@ export async function POST(req: NextRequest) {
       "https://chacohoy.vercel.app"
     ).replace(/\/$/, "");
 
+    const sampleCaption = sample
+      ? (await generateSocialCopyWithAI(sample)).caption
+      : "";
+
     const payload = sample
       ? {
           id: sample.id,
           title: sample.titulo,
           volanta: sample.volanta,
           bajada: sample.bajada,
-          caption: `${sample.volanta ? `[${sample.volanta}] ` : ""}${sample.titulo}\n\n${sample.bajada}\n\n📍 ${sample.localidad}\n📰 Leé la nota completa en: ${siteUrl}/${sample.categoria_slug === "gremial" ? "gremial" : "noticia"}/${sample.slug}\n\n#Chaco #ChacoHoy #Noticias #Resistencia`,
+          caption: sampleCaption,
           article_url: `${siteUrl}/${sample.categoria_slug === "gremial" ? "gremial" : "noticia"}/${sample.slug}`,
           image_png_url: `${siteUrl}/api/og/instagram-png?id=${sample.id}`,
           raw_image_url: sample.imagen_url,

@@ -6,6 +6,7 @@ import {
   LOCALIDADES_INTERIOR_CHACO,
 } from "./types";
 import { isPriorityPoliticalTopic, shouldExcludeArticle } from "./editorial-filters";
+import { PERIODISMO_SKILL_RULES } from "./editorial-skills";
 
 export const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -1096,67 +1097,111 @@ async function fetchExtendedTopicContext(headline: string): Promise<string[]> {
   return snippets;
 }
 
+export function extractSourceLabel(
+  fuenteNombre?: string,
+  fuenteUrl?: string
+): string {
+  const cleanName = (fuenteNombre || "")
+    .replace(/\s*-\s*Feed Oficial.*$/i, "")
+    .replace(/\(\d+\)\s*$/, "")
+    .trim();
+
+  if (fuenteUrl && fuenteUrl.startsWith("http")) {
+    try {
+      const host = new URL(fuenteUrl).hostname.replace(/^www\./i, "");
+      if (host && !host.includes("news.google.com") && !host.includes("bing.com")) {
+        return cleanName &&
+          cleanName.toLowerCase() !== host.toLowerCase() &&
+          !cleanName.toLowerCase().includes("fuente")
+          ? `${cleanName} (${host})`
+          : host;
+      }
+    } catch {
+      // Ignorar URL malformada
+    }
+  }
+  return cleanName;
+}
+
+export function cleanHtmlArtifacts(text: string): string {
+  return decodeHtmlEntities(text || "")
+    .replace(/Ver m[aá]s t[ií]tulos y perspectivas[\s\S]*$/gi, "")
+    .replace(/chevron_right/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export async function buildComprehensiveArticle(params: {
   titulo: string;
   categoria: CategoriaSlug;
   localidad: string;
   existingParagraphs?: string[];
+  fuenteNombre?: string;
+  fuenteUrl?: string;
+  timeoutMs?: number;
 }): Promise<{
+  titulo: string;
   volanta: string;
   bajada: string;
   contenido_html: string;
 }> {
-  const { titulo, categoria, localidad, existingParagraphs = [] } = params;
-  const volanta = getEditorialVolanta(categoria, titulo);
+  const {
+    titulo,
+    categoria,
+    localidad,
+    existingParagraphs = [],
+    fuenteNombre,
+    fuenteUrl,
+    timeoutMs = 12000,
+  } = params;
+  const cleanTitulo = toSentenceCaseHeadline(cleanHtmlArtifacts(titulo));
+  const volanta = getEditorialVolanta(categoria, cleanTitulo);
+  const sourceLabel = extractSourceLabel(fuenteNombre, fuenteUrl);
 
   const validExisting = existingParagraphs
-    .map((p) => stripExternalMediaNames(p))
+    .map((p) => cleanHtmlArtifacts(p))
     .filter((p) => p.length > 45 && !shouldExcludeArticle(p));
 
-  if (validExisting.length >= 4) {
-    const bajada = validExisting[0].slice(0, 260);
-    const htmlParts: string[] = [];
-    validExisting.forEach((p, idx) => {
-      if (p === p.toUpperCase() && p.length < 95) {
-        htmlParts.push(`<h3>${toSentenceCaseHeadline(p)}</h3>`);
-      } else {
-        if (idx === 2 && !htmlParts.some((h) => h.startsWith("<h3>"))) {
-          htmlParts.push(`<h3>Claves y alcance del tema</h3>`);
-        }
-        htmlParts.push(`<p>${p}</p>`);
-      }
-    });
-    return { volanta, bajada, contenido_html: htmlParts.join("") };
-  }
-
   const apiKey = process.env.GEMINI_API_KEY;
-  const extraSnippets = await fetchExtendedTopicContext(titulo);
+  const extraSnippets =
+    validExisting.length >= 3 ? [] : await fetchExtendedTopicContext(cleanTitulo);
   const contextMaterial = [...validExisting, ...extraSnippets]
     .filter(Boolean)
-    .join("\n");
+    .slice(0, 12)
+    .join("\n\n");
 
   if (apiKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const prompt = `Eres la redacción periodística de Chaco Hoy. Redacta una noticia extensa, completa, seria e informativa (mínimo 4 párrafos largos y un subtítulo <h3>) sobre el siguiente hecho.
-REGLAS ESTRICTAS:
-1. PROHIBIDO mencionar a otros medios o fuentes externas (nunca menciones Infobae, Clarín, La Nación, Ámbito, Google News, Letra P, InfoGremiales, Chaco Día por Día).
-2. Enfoque editorial: prioriza análisis de derechos laborales, paritarias, gremios, economía real, federalismo, Axel Kicillof, Peronismo, Socialismo y Patria Soberana cuando corresponda.
-3. Devuelve ÚNICAMENTE un JSON válido:
+      const prompt = `Eres la redacción periodística de Chaco Hoy. Aplica estrictamente las reglas de periodismo-skill para redactar una nota 100% original, rigurosa y formal a partir del material de referencia.
+
+${PERIODISMO_SKILL_RULES}
+
+REQUISITOS ADICIONALES DE CHACO HOY:
+- Enfoque editorial: contextualiza derechos laborales, paritarias, gremios, economía real y federalismo cuando corresponda al hecho, manteniendo tono formal y verificable.
+- Estructura HTML: mínimo 4 párrafos informativos en pirámide invertida (qué, quién, cuándo, dónde, por qué y cómo) y al menos un subtítulo <h3>.
+- Atribución: si existe fuente de referencia indicada abajo, cítala explícitamente en el texto (ej.: "según informó...", "de acuerdo con datos publicados por...") y mantén entrecomilladas todas las citas textuales.
+- Devuelve ÚNICAMENTE un JSON válido (sin markdown, sin explicaciones):
 {
+  "titulo": "Titular periodístico formal, informativo y original en español",
   "volanta": "${volanta}",
-  "bajada": "Copete periodístico informativo de 2 oraciones",
-  "contenido_html": "<p>Párrafo 1...</p><p>Párrafo 2...</p><h3>Subtítulo</h3><p>Párrafo 3...</p><p>Párrafo 4...</p>"
+  "bajada": "Copete periodístico informativo de 1 o 2 oraciones",
+  "contenido_html": "<p>Párrafo 1 (pirámide invertida)...</p><p>Párrafo 2...</p><h3>Subtítulo analítico</h3><p>Párrafo 3...</p><p>Párrafo 4...</p>"
 }
 
-Titular: ${titulo}
+Titular original: ${cleanTitulo}
 Sección: ${categoria} (${localidad})
-Datos:
-${contextMaterial}`;
+Fuente de referencia: ${sourceLabel || "Información documental provista"}
+URL de referencia: ${fuenteUrl || "No especificada"}
+Material base:
+${contextMaterial || cleanTitulo}`;
 
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
         {
           method: "POST",
+          signal: controller.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
@@ -1166,58 +1211,112 @@ ${contextMaterial}`;
       );
       if (res.ok) {
         const data = await res.json();
-        const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const parsed = JSON.parse(textOut);
-        if (parsed.contenido_html && parsed.contenido_html.length > 300) {
+        const rawTextOut = (
+          data?.candidates?.[0]?.content?.parts?.[0]?.text || ""
+        )
+          .replace(/^```json\s*/i, "")
+          .replace(/^```\s*/i, "")
+          .replace(/\s*```$/i, "")
+          .trim();
+        const parsed = JSON.parse(rawTextOut);
+        if (parsed.contenido_html && parsed.contenido_html.length > 250) {
           return {
-            volanta: parsed.volanta || volanta,
-            bajada: stripExternalMediaNames(parsed.bajada || titulo),
-            contenido_html: stripExternalMediaNames(parsed.contenido_html),
+            titulo: toSentenceCaseHeadline(
+              cleanHtmlArtifacts(parsed.titulo || cleanTitulo)
+            ),
+            volanta: cleanHtmlArtifacts(parsed.volanta || volanta) || volanta,
+            bajada: cleanHtmlArtifacts(parsed.bajada || cleanTitulo),
+            contenido_html: cleanHtmlArtifacts(parsed.contenido_html),
           };
         }
       }
     } catch {
-      // Fallback editorial estructurado
+      // Fallback editorial estructurado con pirámide invertida y atribución explícita
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  const cleanTitle = titulo.replace(/\.$/, "").trim();
-  const leadSnippet =
+  // Fallback estructurado sin GEMINI_API_KEY: pirámide invertida + atribución explícita
+  if (validExisting.length >= 2) {
+    const htmlParts: string[] = [];
+    const leadRaw = validExisting[0];
+    const hasExplicitAttribution =
+      sourceLabel &&
+      leadRaw.toLowerCase().includes(sourceLabel.split(" ")[0].toLowerCase());
+    const attributedLead =
+      sourceLabel && !hasExplicitAttribution
+        ? `De acuerdo con información difundida por ${sourceLabel}, ${
+            leadRaw.charAt(0).toLowerCase() + leadRaw.slice(1)
+          }`
+        : leadRaw;
+
+    const bajada = attributedLead.slice(0, 260);
+
+    validExisting.forEach((p, idx) => {
+      const content = idx === 0 ? attributedLead : p;
+      if (p === p.toUpperCase() && p.length < 95) {
+        htmlParts.push(`<h3>${toSentenceCaseHeadline(p)}</h3>`);
+      } else {
+        if (idx === 2 && !htmlParts.some((h) => h.startsWith("<h3>"))) {
+          htmlParts.push(`<h3>Claves y contexto informativo</h3>`);
+        }
+        htmlParts.push(`<p>${content}</p>`);
+      }
+    });
+
+    if (sourceLabel && htmlParts.length < 3) {
+      htmlParts.push(
+        `<p>Los datos centrales del reporte fueron relevados a partir de la publicación de ${sourceLabel}, con seguimiento en la sección ${categoria} de ${localidad}.</p>`
+      );
+    }
+
+    return {
+      titulo: cleanTitulo,
+      volanta,
+      bajada,
+      contenido_html: htmlParts.join(""),
+    };
+  }
+
+  const baseSentence = cleanTitulo.replace(/\.$/, "").trim();
+  const leadRaw =
     extraSnippets[0] ||
     validExisting[0] ||
-    `${cleanTitle}, en una jornada marcada por definiciones relevantes para el sector y el seguimiento de la agenda pública.`;
+    `${baseSentence}, según los antecedentes difundidos en la agenda informativa de ${localidad}.`;
+  const leadWithSource =
+    sourceLabel &&
+    !leadRaw.toLowerCase().includes(sourceLabel.split(" ")[0].toLowerCase())
+      ? `Según información publicada por ${sourceLabel}, ${
+          leadRaw.charAt(0).toLowerCase() + leadRaw.slice(1)
+        }`
+      : leadRaw;
 
   const bajada =
-    leadSnippet.length > 75
-      ? leadSnippet.slice(0, 260)
-      : `${cleanTitle}. Informe completo con el contexto actualizado, los puntos centrales y las repercusiones del tema.`;
+    leadWithSource.length > 75
+      ? leadWithSource.slice(0, 260)
+      : `${baseSentence}. Informe periodístico con los puntos centrales y atribución de origen en ${localidad}.`;
 
   const paragraphs: string[] = [];
-  paragraphs.push(
-    `<p>${cleanTitle}. ${
-      extraSnippets[0] && extraSnippets[0] !== cleanTitle
-        ? extraSnippets[0]
-        : "El tema ganó centralidad en la agenda informativa tras conocerse los últimos detalles y evaluaciones del sector."
-    }</p>`
-  );
+  paragraphs.push(`<p>${leadWithSource}</p>`);
 
   if (extraSnippets[1]) {
     paragraphs.push(`<p>${extraSnippets[1]}</p>`);
   } else {
     paragraphs.push(
-      `<p>Los datos relevados marcan una etapa clave de definiciones, con seguimiento permanente sobre su impacto concreto en la comunidad, los trabajadores y la economía regional.</p>`
+      `<p>El relevamiento informativo abarca los aspectos centrales de la jornada en ${localidad}, con foco en las definiciones oficiales, cifras verificables y declaraciones vinculadas al sector.</p>`
     );
   }
 
   const subtituloPorSeccion: Record<CategoriaSlug, string> = {
-    locales: "Impacto y seguimiento en el área metropolitana",
-    interior: "Alcance en las localidades del interior chaqueño",
-    politica: "Claves del escenario político y federal",
-    gremial: "Agenda sindical, paritarias y reclamos del sector",
-    economia: "Análisis de los indicadores y perspectivas",
-    nacionales: "Los puntos centrales y el impacto federal",
-    internacionales: "Repercusiones y contexto global",
-    tecnologia: "Detalles técnicos y avances del desarrollo",
+    locales: "Alcance e impacto en el área metropolitana",
+    interior: "Impacto en las localidades del interior chaqueño",
+    politica: "Claves del escenario institucional y federal",
+    gremial: "Agenda laboral, paritarias y posiciones sindicales",
+    economia: "Análisis de indicadores y panorama económico",
+    nacionales: "Puntos centrales y alcance federal",
+    internacionales: "Repercusiones y contexto internacional",
+    tecnologia: "Detalles técnicos y desarrollo tecnológico",
   };
   paragraphs.push(`<h3>${subtituloPorSeccion[categoria]}</h3>`);
 
@@ -1226,32 +1325,35 @@ ${contextMaterial}`;
   } else {
     const contexto: Record<CategoriaSlug, string> = {
       locales:
-        "En Resistencia y el área metropolitana, organizaciones sociales, vecinales y sectores productivos siguen de cerca la evolución de la medida y su alcance cotidiano.",
+        "En Resistencia y el área metropolitana, los actores involucrados siguen la evolución de las medidas y su incidencia en los servicios y la vida cotidiana.",
       interior:
-        "En las localidades del interior del Chaco, la noticia adquiere relevancia estratégica por su impacto directo en el desarrollo productivo y la integración territorial.",
+        "En el interior del Chaco, las autoridades y sectores productivos evalúan la implementación territorial y los plazos informados.",
       politica:
-        "Desde los distintos espacios del campo nacional y popular, con eje en la agenda federal y el fortalecimiento de la soberanía, se remarcaron las prioridades para defender el trabajo, la producción y el rol del Estado.",
+        "Analistas y referentes institucionales siguen las implicancias políticas y administrativas de la medida en el ámbito provincial y nacional.",
       gremial:
-        "Las organizaciones sindicales y las centrales obreras mantienen el estado de alerta y diálogo permanente en defensa del poder adquisitivo, las paritarias libres y las condiciones laborales en todo el país y en el Chaco.",
+        "Las entidades gremiales y representaciones laborales analizan el alcance de las negociaciones salariales y las condiciones de trabajo declaradas.",
       economia:
-        "Especialistas señalan que la evolución de los precios, el salario real y las condiciones financieras serán determinantes para el nivel de actividad en los próximos meses.",
+        "Economistas y operadores observan la evolución de las variables financieras, los precios y su efecto en la actividad productiva.",
       nacionales:
-        "A nivel nacional, gobernadores, intendentes y referentes sectoriales evalúan el alcance federal de las decisiones y su impacto en las economías provinciales.",
+        "Gobiernos provinciales y sectores representativos siguen el alcance federal de las definiciones anunciadas.",
       internacionales:
-        "En el plano internacional, analistas siguen de cerca las consecuencias diplomáticas, comerciales y geopolíticas de los acontecimientos recientes.",
+        "Observadores internacionales analizan las consecuencias diplomáticas y económicas de los hechos registrados.",
       tecnologia:
-        "Referentes del ecosistema tecnológico destacaron los alcances de la innovación y su adopción progresiva por parte de usuarios e instituciones.",
+        "Especialistas del sector evalúan las aplicaciones técnicas, la seguridad y el impacto operativo de la iniciativa.",
     };
     paragraphs.push(`<p>${contexto[categoria]}</p>`);
   }
 
-  paragraphs.push(
-    `<p>Se aguardan nuevas definiciones y ampliaciones informativas en las próximas horas para completar el cuadro de situación.</p>`
-  );
+  if (sourceLabel) {
+    paragraphs.push(
+      `<p>Fuente de referencia original: ${sourceLabel}. La cobertura continuará actualizándose con los comunicados y registros oficiales pertinentes.</p>`
+    );
+  }
 
   return {
+    titulo: cleanTitulo,
     volanta,
-    bajada: stripExternalMediaNames(bajada),
+    bajada: cleanHtmlArtifacts(bajada),
     contenido_html: paragraphs.join(""),
   };
 }

@@ -140,10 +140,12 @@ export async function runGremialIngestor(
               : card.bajada
               ? [card.bajada]
               : [],
+          fuenteNombre: src.nombre,
+          fuenteUrl: card.link,
         });
 
         const saved = await saveNoticia({
-          titulo: card.title,
+          titulo: built.titulo,
           volanta: built.volanta,
           bajada: built.bajada,
           contenido_html: built.contenido_html,
@@ -158,6 +160,7 @@ export async function runGremialIngestor(
           estado: src.autopublicar ? "publicado" : "publicado",
           destacada: false,
           es_ia: true,
+          fuente_nombre: src.nombre,
           fuente_url: card.link,
         });
 

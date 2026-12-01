@@ -5,15 +5,20 @@ import {
   getNoticiaBySlugOrId,
   saveNoticia,
 } from "@/lib/db";
+import { generateSocialCopyWithAI } from "@/lib/editorial-skills";
 
 /**
  * Publica una noticia en redes sociales mediante:
  * 1) Webhook automático (Make.com / Zapier / n8n) -> sin tokens ni App de Meta Developers
  * 2) Meta Graph API v21 (si tiene token con permisos de escritura)
- * Además devuelve la URL de la placa PNG, el caption listo y link directo de Facebook Share.
+ * Además devuelve la URL de la placa PNG, el caption listo (ig-chacohoy-skill) y link directo de Facebook Share.
  */
 export async function POST(req: NextRequest) {
-  const { noticiaId, platforms = ["facebook", "instagram"] } = await req.json();
+  const {
+    noticiaId,
+    platforms = ["facebook", "instagram"],
+    customCaption,
+  } = await req.json();
   const noticia = await getNoticiaBySlugOrId(noticiaId);
 
   if (!noticia) {
@@ -41,11 +46,10 @@ export async function POST(req: NextRequest) {
       ? `${siteUrl}/gremial/${noticia.slug}`
       : `${siteUrl}/noticia/${noticia.slug}`;
 
-  const caption = `${noticia.volanta ? `[${noticia.volanta}] ` : ""}${
-    noticia.titulo
-  }\n\n${noticia.bajada}\n\n📍 ${
-    noticia.localidad
-  }\n📰 Leé la nota completa en: ${articleUrl}\n\n#Chaco #ChacoHoy #Noticias #Resistencia`;
+  const caption =
+    typeof customCaption === "string" && customCaption.trim().length > 0
+      ? customCaption.trim()
+      : (await generateSocialCopyWithAI(noticia)).caption;
 
   const fbShareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
     articleUrl

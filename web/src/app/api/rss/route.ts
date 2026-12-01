@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getNoticias } from "@/lib/db";
+import { buildSocialCopyFallback } from "@/lib/social-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +33,7 @@ export async function GET() {
       const placaPngUrl = `${siteUrl}/api/og/instagram-png?id=${encodeURIComponent(
         n.id
       )}`;
-      const caption = `${n.volanta ? `[${n.volanta}] ` : ""}${n.titulo}\n\n${
-        n.bajada
-      }\n\n📍 ${n.localidad}, Chaco\n🔗 ${articleUrl}\n\n#Chaco #ChacoHoy #Resistencia #Noticias`;
+      const caption = buildSocialCopyFallback(n);
       const pubDate = new Date(n.published_at).toUTCString();
 
       return `

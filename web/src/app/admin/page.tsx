@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -12,6 +12,7 @@ import {
   Noticia,
   SubcategoriaGremial,
 } from "@/lib/types";
+import { buildSocialCopyFallback } from "@/lib/social-copy";
 import RichTextEditor from "@/components/RichTextEditor";
 import AdminAuthScreen, {
   AuthenticatedAdminUser,
@@ -87,9 +88,11 @@ function AdminDashboardContent() {
     null
   );
   const [socialModalCaption, setSocialModalCaption] = useState("");
+  const [generatingCopy, setGeneratingCopy] = useState(false);
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [copiedRss, setCopiedRss] = useState(false);
   const [sendingSocial, setSendingSocial] = useState(false);
+  const activeSocialIdRef = useRef<string | null>(null);
 
   const [noticias, setNoticias] = useState<Noticia[]>([]);
   const [fuentes, setFuentes] = useState<FuenteScraping[]>([]);
@@ -408,21 +411,39 @@ function AdminDashboardContent() {
     }
   };
 
-  const openSocialModal = (n: Noticia) => {
-    const base = (metaSiteUrl || "https://chacohoy.vercel.app").replace(/\/$/, "");
-    const articleUrl =
-      n.categoria_slug === "gremial"
-        ? `${base}/gremial/${n.slug}`
-        : `${base}/noticia/${n.slug}`;
-    const caption = `${n.volanta ? `[${n.volanta}] ` : ""}${n.titulo}\n\n${
-      n.bajada
-    }\n\n📍 ${n.localidad}\n📰 Leé la nota completa en: ${articleUrl}\n\n#Chaco #ChacoHoy #Noticias #Resistencia`;
-    setSocialModalNoticia(n);
-    setSocialModalCaption(caption);
-    setCopiedCaption(false);
+  const fetchSocialCopy = async (n: Noticia) => {
+    setGeneratingCopy(true);
+    try {
+      const res = await fetch("/api/social/copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ noticiaId: n.id }),
+      });
+      const data = await res.json();
+      if (data.ok && data.caption && activeSocialIdRef.current === n.id) {
+        setSocialModalCaption(data.caption);
+      }
+    } catch {
+      // Mantiene el fallback ig-chacohoy-skill generado al instante
+    } finally {
+      if (activeSocialIdRef.current === n.id) {
+        setGeneratingCopy(false);
+      }
+    }
   };
 
-  const handleSocialShare = async (n: Noticia) => {
+  const openSocialModal = (n: Noticia) => {
+    activeSocialIdRef.current = n.id;
+    setSocialModalNoticia(n);
+    setSocialModalCaption(buildSocialCopyFallback(n));
+    setCopiedCaption(false);
+    void fetchSocialCopy(n);
+  };
+
+  const handleSocialShare = async (
+    n: Noticia,
+    captionOverride?: string
+  ) => {
     setSendingSocial(true);
     try {
       const res = await fetch("/api/social/publish", {
@@ -431,6 +452,7 @@ function AdminDashboardContent() {
         body: JSON.stringify({
           noticiaId: n.id,
           platforms: ["facebook", "instagram"],
+          customCaption: captionOverride,
         }),
       });
       const data = await res.json();
@@ -1412,15 +1434,17 @@ function AdminDashboardContent() {
             <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
               <div>
                 <span className="bg-sky-100 text-brand-900 text-xs font-bold px-2.5 py-1 rounded">
-                  MOTOR GEMINI + REGLA GEOGRÁFICA DEL CHACO
+                  MOTOR GEMINI • PERIODISMO-SKILL + REGLA GEOGRÁFICA DEL CHACO
                 </span>
                 <h2 className="text-xl font-bold text-slate-900 mt-2">
-                  Redactor y Clasificador Geográfico con IA
+                  Redactor Periodístico y Clasificador Geográfico con IA
                 </h2>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Pega aquí cualquier cable de agencia, gacetilla de prensa o
-                  texto crudo. La IA lo reescribirá con estilo periodístico
-                  original y aplicará tu regla:{" "}
+                  Pega aquí una URL externa, cable de agencia o texto crudo. La IA
+                  aplicará <strong>periodismo-skill</strong> (tono formal y
+                  analítico, pirámide invertida, atribución explícita de fuentes,
+                  citas textuales entrecomilladas y reelaboración 100% original
+                  sin plagio) junto con tu regla:{" "}
                   <strong>
                     Resistencia, Barranqueras, Fontana o Puerto Vilelas →
                     Locales
@@ -1956,7 +1980,11 @@ function AdminDashboardContent() {
                 </h3>
               </div>
               <button
-                onClick={() => setSocialModalNoticia(null)}
+                onClick={() => {
+                  activeSocialIdRef.current = null;
+                  setGeneratingCopy(false);
+                  setSocialModalNoticia(null);
+                }}
                 className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
               >
                 <X className="w-5 h-5" />
@@ -1987,25 +2015,51 @@ function AdminDashboardContent() {
               {/* Columna Derecha: Texto listo + Botones 1 Clic */}
               <div className="md:col-span-7 flex flex-col justify-between space-y-4">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-bold uppercase text-slate-500">
-                      2. Texto listo (Titular + Bajada + Link + Hashtags)
+                      2. Copy para Redes (ig-chacohoy-skill) •{" "}
+                      <span
+                        className={
+                          socialModalCaption.length >= 2000
+                            ? "text-red-600"
+                            : "text-emerald-700"
+                        }
+                      >
+                        {socialModalCaption.length} / 2000
+                      </span>
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(socialModalCaption);
-                        setCopiedCaption(true);
-                        setTimeout(() => setCopiedCaption(false), 2500);
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-brand-700 hover:underline"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{copiedCaption ? "¡Copiado!" : "Copiar Texto"}</span>
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={generatingCopy}
+                        onClick={() => void fetchSocialCopy(socialModalNoticia)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-pink-700 hover:underline disabled:opacity-50"
+                      >
+                        {generatingCopy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {generatingCopy ? "Generando..." : "Regenerar Copy IA"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(socialModalCaption);
+                          setCopiedCaption(true);
+                          setTimeout(() => setCopiedCaption(false), 2500);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-brand-700 hover:underline"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedCaption ? "¡Copiado!" : "Copiar Texto"}</span>
+                      </button>
+                    </div>
                   </div>
                   <textarea
-                    rows={7}
+                    rows={10}
                     value={socialModalCaption}
                     onChange={(e) => setSocialModalCaption(e.target.value)}
                     className="w-full border border-slate-300 rounded-xl p-3 text-xs text-slate-800 leading-relaxed"
@@ -2050,7 +2104,9 @@ function AdminDashboardContent() {
                   <button
                     type="button"
                     disabled={sendingSocial}
-                    onClick={() => handleSocialShare(socialModalNoticia)}
+                    onClick={() =>
+                      handleSocialShare(socialModalNoticia, socialModalCaption)
+                    }
                     className="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition"
                   >
                     {sendingSocial ? (

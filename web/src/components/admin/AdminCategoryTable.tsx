@@ -8,6 +8,7 @@ import {
   Noticia,
 } from "@/lib/types";
 import AdminActionIcons from "@/components/admin/AdminActionIcons";
+import { buildSocialCopyFallback } from "@/lib/social-copy";
 import { ArrowLeft, Loader2 } from "lucide-react";
 
 function formatShortDateDDMMYYYY(isoDate: string): string {
@@ -329,7 +330,7 @@ export default function AdminCategoryTable({
                     <td className="py-3.5 px-2.5 align-middle whitespace-nowrap">
                       <a
                         href={`https://wa.me/?text=${encodeURIComponent(
-                          n.titulo
+                          buildSocialCopyFallback(n)
                         )}`}
                         target="_blank"
                         rel="noreferrer"
