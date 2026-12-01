@@ -29,6 +29,7 @@ import {
   toSentenceCaseHeadline,
 } from "@/lib/news-extractor";
 import { runGremialIngestor } from "@/services/gremial-ingestor";
+import { CategoriaSlug } from "@/lib/types";
 
 const CHACO_24_FEED_URLS = ["https://24chaco.com/feed/"];
 
@@ -92,6 +93,26 @@ export async function POST(req: NextRequest) {
         localidad: geo.localidad,
         imagen_url: toProxiedImageUrl(scraped.imageUrl),
       },
+    });
+  }
+
+  const targetCategoria = (body.categoria || undefined) as
+    | CategoriaSlug
+    | undefined;
+
+  if (targetCategoria === "gremial") {
+    const gremialSummary = await runGremialIngestor(8);
+    await addLog({
+      tipo: "scraper",
+      estado: "exito",
+      mensaje: `Extracción exclusiva para 'Gremial': ${gremialSummary.processed} noticias nuevas.`,
+    });
+    return NextResponse.json({
+      ok: true,
+      categoria: "gremial",
+      nuevas: gremialSummary.processed,
+      gremial: gremialSummary,
+      message: `Extracción de Gremial completada: ${gremialSummary.processed} noticias nuevas.`,
     });
   }
 
@@ -194,9 +215,18 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const fuentes = (await getFuentes()).filter(
-    (f) => f.activa && f.categoria_defecto !== "gremial"
-  );
+  const fuentes = (await getFuentes()).filter((f) => {
+    if (!f.activa || f.categoria_defecto === "gremial") return false;
+    if (!targetCategoria) return true;
+    if (f.categoria_defecto === targetCategoria) return true;
+    if (
+      (targetCategoria === "interior" || targetCategoria === "locales") &&
+      f.url.includes("24chaco.com/feed")
+    ) {
+      return true;
+    }
+    return false;
+  });
   // Priorizar 24chaco.com primero para que encabece Locales e Interior
   fuentes.sort((a, b) => {
     const a24 = a.url.includes("24chaco.com") ? 1 : 0;
@@ -286,7 +316,11 @@ export async function POST(req: NextRequest) {
             "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1200&q=80";
         }
 
-        const geo = is24Chaco
+        const geo: {
+          categoria: CategoriaSlug;
+          localidad: string;
+          categorias_extra: CategoriaSlug[];
+        } = is24Chaco
           ? classifyFrom24ChacoFeed({
               title: tituloFinal,
               text: existingParagraphs.join(" "),
@@ -294,9 +328,21 @@ export async function POST(req: NextRequest) {
             })
           : clasificarGeografiaChaco(
               `${tituloFinal} ${existingParagraphs.join(" ")}`,
-              fuente.categoria_defecto,
+              targetCategoria || fuente.categoria_defecto,
               fuente.ambito_destino || "auto"
             );
+
+        if (targetCategoria) {
+          const matchesTarget =
+            geo.categoria === targetCategoria ||
+            geo.categorias_extra.includes(targetCategoria);
+          if (is24Chaco && !matchesTarget) {
+            continue;
+          }
+          if (!is24Chaco && geo.categoria !== targetCategoria) {
+            geo.categoria = targetCategoria;
+          }
+        }
 
         const built = await buildComprehensiveArticle({
           titulo: tituloFinal,
@@ -346,20 +392,27 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Ejecutar ingesta gremial (CGT, CTA, Chaco) en la misma pasada
-  const gremialSummary = await runGremialIngestor(6);
+  // Ejecutar ingesta gremial (CGT, CTA, Chaco) solo en pasada global
+  const gremialSummary = targetCategoria
+    ? { processed: 0, skipped: 0, errors: [] }
+    : await runGremialIngestor(6);
   nuevas += gremialSummary.processed;
 
   await addLog({
     tipo: "scraper",
     estado: "exito",
-    mensaje: `Recopilador actualizó ${nuevas} noticias con regla oficial 24Chaco (Locales/Interior/Tecnología/Nacionales/Internacionales) y Gremial.`,
+    mensaje: targetCategoria
+      ? `Extracción exclusiva para '${targetCategoria}': ${nuevas} noticias nuevas.`
+      : `Recopilador actualizó ${nuevas} noticias con regla oficial 24Chaco (Locales/Interior/Tecnología/Nacionales/Internacionales) y Gremial.`,
   });
 
   return NextResponse.json({
     ok: true,
+    categoria: targetCategoria || "todas",
     nuevas,
     gremial: gremialSummary,
-    message: `¡Recopilación completada! Se sumaron ${nuevas} noticias ordenadas por categoría (regla 24chaco.com/feed/ activa).`,
+    message: targetCategoria
+      ? `¡Extracción para ${targetCategoria.toUpperCase()} completada! Se sumaron ${nuevas} noticias.`
+      : `¡Recopilación completada! Se sumaron ${nuevas} noticias ordenadas por categoría (regla 24chaco.com/feed/ activa).`,
   });
 }

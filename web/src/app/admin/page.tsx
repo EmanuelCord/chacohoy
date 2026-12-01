@@ -541,16 +541,20 @@ function AdminDashboardContent() {
     loadAll();
   };
 
-  const handleRunScraperNow = async () => {
+  const handleRunScraperNow = async (categoria?: CategoriaSlug) => {
     setScrapingNow(true);
     notify(
-      "Consultando fuentes del Chaco y Google News + clasificando localidades (Gran Resistencia vs Interior)..."
+      categoria
+        ? `Extrayendo noticias exclusivamente para ${categoria.toUpperCase()}...`
+        : "Consultando fuentes del Chaco y clasificando localidades..."
     );
     try {
       const res = await fetch("/api/scraper", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "run_all" }),
+        body: JSON.stringify(
+          categoria ? { action: "run_category", categoria } : { action: "run_all" }
+        ),
       });
       const data = await res.json();
       notify(
@@ -564,6 +568,61 @@ function AdminDashboardContent() {
     } finally {
       setScrapingNow(false);
     }
+  };
+
+  const handleAddFuenteForCategory = async ({
+    nombre,
+    urlsRaw,
+    categoria,
+  }: {
+    nombre: string;
+    urlsRaw: string;
+    categoria: CategoriaSlug;
+  }) => {
+    const rawLines = urlsRaw
+      .split(/\r?\n|,|\s+/)
+      .map((u) => u.trim())
+      .filter((u) => u.startsWith("http"));
+    if (!nombre.trim() || rawLines.length === 0) {
+      notify("Ingresa un nombre y al menos una URL válida (https://...).");
+      return;
+    }
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const linkUrl = rawLines[i];
+      const detectedTipo = linkUrl.includes("news.google.com/topics")
+        ? "google_news"
+        : linkUrl.includes("letrap.com.ar")
+        ? "web_chaco"
+        : "rss";
+      await fetch("/api/fuentes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre:
+            rawLines.length > 1
+              ? `${nombre.trim()} (${i + 1})`
+              : nombre.trim(),
+          url: linkUrl,
+          tipo: detectedTipo,
+          categoria_defecto: categoria,
+          ambito_destino:
+            categoria === "locales"
+              ? "locales"
+              : categoria === "nacionales"
+              ? "nacionales"
+              : "auto",
+          activa: true,
+          autopublicar_web: false,
+          autopublicar_redes: false,
+        }),
+      });
+    }
+
+    notify(
+      `Se agregaron ${rawLines.length} link(s) a la categoría "${categoria.toUpperCase()}".`
+    );
+    await loadAll();
   };
 
   const handleProcesarTextoConIA = async () => {
@@ -635,19 +694,18 @@ function AdminDashboardContent() {
     .toUpperCase();
 
   const sidebarItems: Array<{
-    id: "noticias" | "redactar" | "fuentes" | "ia" | "meta" | "logs";
+    id: "noticias" | "redactar" | "ia" | "meta" | "logs";
     label: string;
   }> = [
     { id: "noticias", label: "Escritorio" },
     { id: "redactar", label: "Redactar" },
-    { id: "fuentes", label: "Fuentes RSS" },
     { id: "ia", label: "Laboratorio IA" },
     { id: "meta", label: "Publicar en Redes" },
     { id: "logs", label: "Actividad en Redes" },
   ];
 
   const handleSelectSidebarTab = (
-    id: "noticias" | "redactar" | "fuentes" | "ia" | "meta" | "logs"
+    id: "noticias" | "redactar" | "ia" | "meta" | "logs"
   ) => {
     if (id === "noticias") {
       setSelectedCategory(null);
@@ -752,22 +810,6 @@ function AdminDashboardContent() {
 
             <button
               type="button"
-              onClick={handleRunScraperNow}
-              disabled={scrapingNow}
-              className="inline-flex items-center gap-1.5 bg-[#3E56B5] hover:bg-[#32479A] disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-[6px] transition"
-            >
-              {scrapingNow ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" />
-              )}
-              <span className="hidden sm:inline">
-                {scrapingNow ? "Extrayendo..." : "Extraer con IA"}
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 resetForm();
                 setActiveTab("redactar");
@@ -842,7 +884,13 @@ function AdminDashboardContent() {
               <AdminCategoryTable
                 categorySlug={selectedCategory}
                 noticias={noticias}
+                fuentes={fuentes}
+                extracting={scrapingNow}
                 onBack={() => setSelectedCategory(null)}
+                onExtractCategory={(slug) => handleRunScraperNow(slug)}
+                onAddFuente={handleAddFuenteForCategory}
+                onToggleFuente={handleToggleFuente}
+                onDeleteFuente={handleDeleteFuente}
                 onQuickPublish={handleQuickPublish}
                 onEdit={startEdit}
                 onOpenSocial={openSocialModal}

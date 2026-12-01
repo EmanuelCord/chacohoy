@@ -5,9 +5,6 @@ import NewsCard from "@/components/NewsCard";
 import ExtraHeroSlider from "@/components/extra/ExtraHeroSlider";
 import ExtraCategoryModule from "@/components/extra/ExtraCategoryModule";
 import ExtraPostsCarousel from "@/components/extra/ExtraPostsCarousel";
-import ExtraTabbedModule, {
-  ExtraTabItem,
-} from "@/components/extra/ExtraTabbedModule";
 import ExtraSidebar from "@/components/extra/ExtraSidebar";
 import { buildCategoryCounts } from "@/components/extra/helpers";
 import { ArrowLeft, Search } from "lucide-react";
@@ -149,73 +146,27 @@ export default async function HomePage({
   ];
   const heroSlides = heroPool.slice(0, 5);
 
-  // Split 2 columnas: Locales + Política
+  // Split 2 columnas: Locales + Interior
   const localesItems = byCategory(allPublished, "locales", 0);
-  const politicaItems = byCategory(allPublished, "politica", 4);
+  const interiorItems = byCategory(allPublished, "interior", 2);
 
-  // Carousel de actualidad (4 tarjetas visibles)
-  const carouselItems = allPublished.slice(0, 12);
-
-  // Fila de 3 columnas: Gremial | Nacionales | Economía (con cita verde)
+  // Carrusel 1: Gremial
   const gremialItems = byCategory(allPublished, "gremial", 2).sort((a, b) =>
     a.subcategoria_gremial === "CHACO" && b.subcategoria_gremial !== "CHACO"
       ? -1
       : 1
   );
+
+  // Fila de 3 columnas: Nacionales | Economía | Tecnología
   const nacionalesItems = byCategory(allPublished, "nacionales", 6);
   const economiaItems = byCategory(allPublished, "economia", 8);
+  const tecnologiaItems = byCategory(allPublished, "tecnologia", 10);
 
-  // Módulo inferior con pestañas
-  const populares = [...allPublished].sort(
-    (a, b) => (b.vistas || 0) - (a.vistas || 0)
-  );
+  // Carrusel 2 (inferior): Internacionales
+  const internacionalesItems = byCategory(allPublished, "internacionales", 12);
+
   const catColor = (slug: CategoriaSlug) =>
     CATEGORIAS_OFICIALES.find((c) => c.slug === slug)?.color || "#54D0E2";
-
-  const tabData: ExtraTabItem[] = [
-    {
-      id: "populares",
-      label: "Populares",
-      color: "#54D0E2",
-      items: populares.slice(0, 5),
-    },
-    {
-      id: "politica",
-      label: "Política",
-      color: catColor("politica"),
-      items: allPublished.filter((n) => n.categoria_slug === "politica"),
-    },
-    {
-      id: "gremial",
-      label: "Gremial",
-      color: catColor("gremial"),
-      items: allPublished.filter((n) => n.categoria_slug === "gremial"),
-    },
-    {
-      id: "internacionales",
-      label: "Internacionales",
-      color: catColor("internacionales"),
-      items: allPublished.filter((n) => n.categoria_slug === "internacionales"),
-    },
-    {
-      id: "tecnologia",
-      label: "Tecnología",
-      color: catColor("tecnologia"),
-      items: allPublished.filter((n) => n.categoria_slug === "tecnologia"),
-    },
-    {
-      id: "economia",
-      label: "Economía",
-      color: catColor("economia"),
-      items: allPublished.filter((n) => n.categoria_slug === "economia"),
-    },
-    {
-      id: "locales",
-      label: "Locales",
-      color: catColor("locales"),
-      items: allPublished.filter((n) => n.categoria_slug === "locales"),
-    },
-  ];
 
   return (
     <main className="w-[92%] max-w-[1280px] mx-auto py-8">
@@ -225,7 +176,7 @@ export default async function HomePage({
           {/* 1. Hero Slider */}
           <ExtraHeroSlider slides={heroSlides} />
 
-          {/* 2. Fila Dividida 50/50: Locales + Política */}
+          {/* 2. Fila Dividida 50/50: Locales + Interior */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
             <ExtraCategoryModule
               title="Locales"
@@ -234,25 +185,24 @@ export default async function HomePage({
               items={localesItems}
             />
             <ExtraCategoryModule
-              title="Política"
-              accentColor={catColor("politica")}
-              href="/categoria/politica"
-              items={politicaItems}
+              title="Interior"
+              accentColor={catColor("interior")}
+              href="/categoria/interior"
+              items={interiorItems}
             />
           </div>
 
-          {/* 3. Carrusel Horizontal 4 Columnas */}
-          <ExtraPostsCarousel items={carouselItems} />
+          {/* 3. Carrusel Horizontal 4 Columnas: Gremial */}
+          <ExtraPostsCarousel
+            title="Gremial"
+            subtitle="Últimas"
+            accentColor={catColor("gremial")}
+            href="/gremial"
+            items={gremialItems.slice(0, 12)}
+          />
 
-          {/* 4. Fila de 3 Columnas: Gremial | Nacionales | Economía (con Cita Orgánica) */}
+          {/* 4. Fila de 3 Columnas: Nacionales | Economía | Tecnología */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-            <ExtraCategoryModule
-              title="Gremial"
-              accentColor={catColor("gremial")}
-              href="/gremial"
-              items={gremialItems}
-              compact
-            />
             <ExtraCategoryModule
               title="Nacionales"
               accentColor={catColor("nacionales")}
@@ -266,16 +216,24 @@ export default async function HomePage({
               href="/categoria/economia"
               items={economiaItems}
               compact
-              quoteBlock={{
-                quote:
-                  "La defensa del trabajo, la producción nacional y el federalismo son el camino para una provincia con futuro.",
-                attribution: "Editorial Chaco Hoy",
-              }}
+            />
+            <ExtraCategoryModule
+              title="Tecnología"
+              accentColor={catColor("tecnologia")}
+              href="/categoria/tecnologia"
+              items={tecnologiaItems}
+              compact
             />
           </div>
 
-          {/* 5. Módulo de Pestañas Ancho Completo */}
-          <ExtraTabbedModule tabs={tabData} />
+          {/* 5. Carrusel Horizontal Inferior: Internacionales */}
+          <ExtraPostsCarousel
+            title="Internacionales"
+            subtitle="Últimas"
+            accentColor={catColor("internacionales")}
+            href="/categoria/internacionales"
+            items={internacionalesItems.slice(0, 12)}
+          />
         </div>
 
         {/* Sidebar Derecha (~25%) */}

@@ -10,7 +10,19 @@ import {
 } from "@/components/extra/helpers";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-export default function ExtraPostsCarousel({ items }: { items: Noticia[] }) {
+export default function ExtraPostsCarousel({
+  items,
+  title = "Actualidad",
+  subtitle = "Últimas",
+  accentColor = "#54D0E2",
+  href,
+}: {
+  items: Noticia[];
+  title?: string;
+  subtitle?: string;
+  accentColor?: string;
+  href?: string;
+}) {
   const [page, setPage] = useState(0);
   const perPage = 4;
   const totalPages = Math.max(1, Math.ceil(items.length / perPage));
@@ -22,15 +34,34 @@ export default function ExtraPostsCarousel({ items }: { items: Noticia[] }) {
   return (
     <section
       className="extra-card overflow-hidden"
-      style={{ borderTop: "6px solid #54D0E2" }}
+      style={{ borderTop: `6px solid ${accentColor}` }}
     >
       <div className="extra-module-head flex items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2">
-          <h2 className="text-[15px] sm:text-[16px] font-bold uppercase tracking-[1.2px] leading-none text-[#54D0E2]">
-            Actualidad
-          </h2>
-          <span className="text-[13px] font-light text-black/45">Últimas</span>
-        </div>
+        {href ? (
+          <Link href={href} className="flex items-baseline gap-2 group">
+            <h2
+              className="text-[15px] sm:text-[16px] font-bold uppercase tracking-[1.2px] leading-none group-hover:opacity-80 transition"
+              style={{ color: accentColor }}
+            >
+              {title}
+            </h2>
+            <span className="text-[13px] font-light text-black/45">
+              {subtitle}
+            </span>
+          </Link>
+        ) : (
+          <div className="flex items-baseline gap-2">
+            <h2
+              className="text-[15px] sm:text-[16px] font-bold uppercase tracking-[1.2px] leading-none"
+              style={{ color: accentColor }}
+            >
+              {title}
+            </h2>
+            <span className="text-[13px] font-light text-black/45">
+              {subtitle}
+            </span>
+          </div>
+        )}
 
         {totalPages > 1 && (
           <div className="flex items-center gap-1">

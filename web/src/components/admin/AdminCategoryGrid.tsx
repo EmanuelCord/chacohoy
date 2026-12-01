@@ -38,7 +38,7 @@ export default function AdminCategoryGrid({
                 n.categoria_slug === cat.slug ||
                 n.categorias_extra?.includes(cat.slug)
             );
-            const previewItems = catNoticias.slice(0, 3);
+            const previewItems = catNoticias.slice(0, 2);
 
             return (
               <div
